@@ -36,6 +36,13 @@ set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
 add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
 
+# PS5 (cmake/ps5-toolchain.cmake): its own targets in ps5/ (docs/ps5/port-notes.md); the game and the
+# desktop program are not part of that build yet
+if(PROSPERO)
+    add_subdirectory(ps5)
+    return()
+endif()
+
 # The game's own main.dol, or the user's disc image (ISO/GCM/RVZ/WIA) it is read from; never
 # committed. Defaults to the first that exists of the usual places.
 set(_r2_dol_default "${CMAKE_SOURCE_DIR}/orig/GGSEA4/sys/main.dol")
