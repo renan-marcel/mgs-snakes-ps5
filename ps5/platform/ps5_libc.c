@@ -150,12 +150,3 @@ char *getcwd(char *buffer, size_t size)
    memcpy(buffer, dir, length + 1);
    return buffer;
 }
-
-/* No symbolic links in a title's folders: lstat is stat. SQLite (Aurora's caches) resolves every database's path
- * with lstat first and gives up ("unable to open database file") on any error but ENOENT; the console's lstat
- * import is not to be relied on (its getcwd crashed, chdir is refused). */
-#include <sys/stat.h>
-int lstat(const char *path, struct stat *st)
-{
-   return stat(path, st);
-}

@@ -27,18 +27,7 @@
 #include "logfile.h"
 #include "platform.h"
 
-extern "C" void catchReturnFromMain(int status);
-// SQLite (in the title through Aurora): a check at start that a database opens in the cache folder, as Aurora's
-// shader and pipeline caches must, with SQLite's error and the system's errno when it does not
-extern "C" {
-struct sqlite3;
-int sqlite3_open(const char* filename, sqlite3** db);
-int sqlite3_close(sqlite3* db);
-int sqlite3_exec(sqlite3* db, const char* sql, int (*callback)(void*, int, char**, char**), void* arg, char** err);
-const char* sqlite3_errmsg(sqlite3* db);
-int sqlite3_extended_errcode(sqlite3* db);
-int sqlite3_system_errno(sqlite3* db);
-}  // platform.c: closes the title through the shell
+extern "C" void catchReturnFromMain(int status);  // platform.c: closes the title through the shell
 
 namespace ps5 {
 
@@ -93,23 +82,6 @@ static void readEnvironment(const std::string& path) {
     logfile_line("ps5_startup: %d settings from %s", taken, path.c_str());
 }
 
-static void sqliteCheck(const std::string& folder) {
-    const std::string dir = folder + "cache", file = dir + "/ps5_sqlite_check.db";
-    mkdir(dir.c_str(), 0777);
-    struct stat st{};
-    const int ls = lstat(dir.c_str(), &st), lsErr = ls ? errno : 0;
-    sqlite3* db = nullptr;
-    int rc = sqlite3_open(file.c_str(), &db);
-    if (rc == 0) rc = sqlite3_exec(db, "CREATE TABLE IF NOT EXISTS t(x); INSERT INTO t VALUES(1);", nullptr, nullptr, nullptr);
-    logfile_line("ps5_startup: SQLite check in %s: %s (code %d, extended %d, errno %d %s); lstat of the folder %d (errno %d)",
-                 dir.c_str(), rc == 0 ? "a database opens and takes a write" : sqlite3_errmsg(db), rc,
-                 db ? sqlite3_extended_errcode(db) : -1, db ? sqlite3_system_errno(db) : -1,
-                 db && sqlite3_system_errno(db) ? strerror(sqlite3_system_errno(db)) : "", ls, lsErr);
-    sqlite3_close(db);
-    unlink(file.c_str());
-    unlink((file + "-journal").c_str());
-}
-
 void startup(int& argc, char**& argv) {
     platform_init("mgs_snakes");
     const int logError = logfile_open_launch(kTitleId, "launch", 10);
@@ -119,7 +91,6 @@ void startup(int& argc, char**& argv) {
     installEarlyCrashLog();
     setenv("R2_USER_DIR", folder.c_str(), 0);
     readEnvironment(folder + "r2_env.txt");
-    sqliteCheck(folder);
     setenv("R2_LOG_DIR", (folder + "logs").c_str(), 0);
     setenv("R2_PS5_LOG", logfile_path(), 1);  // (main.cpp: the session log is this launch log)
     setenv("R2_LAUNCHER", "0", 0);
