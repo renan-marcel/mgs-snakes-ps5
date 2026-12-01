@@ -11,6 +11,8 @@
 // on it), from scePad's motion and touch data (platform.c pad_motion). Its click stays Back (above).
 #include <SDL3/SDL.h>
 
+#include <cmath>
+
 #include "platform.h"
 #include "runtime.h"
 
@@ -23,14 +25,27 @@ static Sint16 axis(float v) {
     return Sint16(c * 32767.f);
 }
 
+// A trigger, 0..1: a virtual joystick's axis spans -32768..32767 and SDL's gamepad reads a trigger's 0..1 from all
+// of it (as input.cpp's triggerTest drives one); 0..32767 would rest at half a trigger.
+static Sint16 trigger(float v) {
+    const float c = v < 0.f ? 0.f : v > 1.f ? 1.f : v;
+    return Sint16(std::lround(-32768.0 + double(c) * 65535.0));
+}
+
 static uint64_t s_lastMotionUs = 0;
 
 static void update(void*) {
     if (!s_joystick) return;
     pad p{};
     pad_poll(&p);
+    // A DualSense that went (switched off, its battery, its cable) leaves the virtual pad attached: everything at
+    // rest then, so nothing stays held, the triggers' clicks included (input.cpp releases them at 90%)
+    const bool connected = (pad_players() & 1) != 0;
+    if (!connected) p = pad{};
     struct pad_motion m{};
-    if (pad_motion(&m) && m.timestamp_us != s_lastMotionUs) {
+    if (!connected) {
+        for (int f = 0; f < 2; f++) SDL_SetJoystickVirtualTouchpad(s_joystick, 0, f, false, 0.f, 0.f, 0.f);
+    } else if (pad_motion(&m) && m.timestamp_us != s_lastMotionUs) {
         s_lastMotionUs = m.timestamp_us;
         const Uint64 ns = Uint64(m.timestamp_us) * 1000;
         float accel[3];
@@ -61,8 +76,13 @@ static void update(void*) {
     SDL_SetJoystickVirtualAxis(s_joystick, SDL_GAMEPAD_AXIS_LEFTY, axis(p.left_y));
     SDL_SetJoystickVirtualAxis(s_joystick, SDL_GAMEPAD_AXIS_RIGHTX, axis(p.right_x));
     SDL_SetJoystickVirtualAxis(s_joystick, SDL_GAMEPAD_AXIS_RIGHTY, axis(p.right_y));
-    SDL_SetJoystickVirtualAxis(s_joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, axis(p.l2));
-    SDL_SetJoystickVirtualAxis(s_joystick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, axis(p.r2));
+    SDL_SetJoystickVirtualAxis(s_joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, trigger(p.l2));
+    SDL_SetJoystickVirtualAxis(s_joystick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, trigger(p.r2));
+    static bool s_wasConnected = true;
+    if (connected != s_wasConnected) {
+        s_wasConnected = connected;
+        rt::logf("ps5", "pad: DualSense %s", connected ? "connected again" : "gone: the virtual pad at rest");
+    }
 }
 
 static bool rumble(void*, Uint16 low, Uint16 high) {

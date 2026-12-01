@@ -128,3 +128,42 @@ ps5/tools/deploy.sh && ps5/tools/run.sh starter   # needs PS5_Vulkan/.env with t
   (16 MiB each now) if memory ever matters.
 - A launch closed 0.8 s in (log cut mid-line, no exit line, no crash record) just before: the owner opening the
   title twice, not a fault.
+
+## DualSense on the PS5 (2026-12-01)
+
+Default profile (`button_layout=gamecube`, the PS5's default; `mgs2`, the Master Collection layout, stays on the
+Controls page). The GameCube buttons by position (`patches/aurora/0056`: a PS5-type controller takes Aurora's Xbox
+table, by position, not its standard one, by label):
+
+| GameCube | DualSense |
+|---|---|
+| A / B / X / Y | ✕ / □ / ○ / △ |
+| Z | R1 |
+| L, R analog | L2, R2 travel |
+| L, R digital | L2, R2 at 95% or more, released at 90% or less (hysteresis, per trigger and port) |
+| START | Options |
+| Control Stick / C Stick | left / right stick |
+| +Control Pad | d-pad |
+| (the port's menu) | touch pad click = Back; Back + Start in play, Back alone elsewhere |
+
+The input's path: scePad (platform.c `pad_poll`, `pad_motion`; sticks and triggers 0..255) → the SDL virtual
+gamepad (`ps5/game/ps5_pad.cpp`: sticks -32767..32767, triggers -32768..32767, which SDL reads as 0..1; gyro,
+accelerometer, two-finger touch pad; everything at rest while the DualSense is gone) → Aurora's bindings (the GC
+buttons, sticks, analog L/R; its stick dead zone off, input.cpp `setUpControllers`) → input.cpp `poll`: the L/R
+clicks with hysteresis (`ps5TriggerClicks`, the one place they are decided), the sticks' dead zone and curve
+(`shape`), the triggers' analog curve (`curvePort`), the button layout (`mgs2Layout`, off with gamecube) → the
+game's PADRead. Button prompts follow Aurora's bindings (gfx/button_icons.cpp): GameCube X shows ○.
+
+Trigger thresholds: 95% on / 90% off as asked; the DualSense's travel reported on the console is logged ("trigger's
+travel reaches ...%") with every click on/off (the first 32), to check them against the real range.
+
+Not done (future work): the alternative profile with dedicated clicks (L1 → L digital, R1 → R digital, touch pad
+click → Z). The touch pad's click is the port's only button for its menu on the console (the Create button is the
+system's), so giving it to Z needs the menu moved first (e.g. Back + Start everywhere, or a long press); the
+profile itself would be a third `button_layout` value applied in `ps5TriggerClicks` / `mgs2Layout`.
+
+Checked so far: builds and links (PS5); desktop builds unchanged by construction (every change behind `__PROSPERO__`,
+not built here: no clang-cl on this PC). On the console before this change: menus navigated, the game started,
+Options paused (owner, 2026-12-01). To check on the console with this build: ✕/□/○/△ as A/B/X/Y, R1 as Z, both
+sticks and the d-pad with diagonals, L2/R2 at rest / partial / full / back to 90-95% / released, both at once,
+disconnecting the DualSense while a trigger is held and reconnecting it.
