@@ -64,6 +64,12 @@ extern "C" __declspec(dllimport) int __stdcall ShowWindow(void*, int);
 #include "../savestate.h"
 #include "../settings.h"
 
+#ifdef __PROSPERO__
+namespace ps5 {
+void padAttach();  // ps5/game/ps5_pad.cpp
+}
+#endif
+
 namespace rt::gfx {
 namespace fifo = aurora::gx::fifo;
 
@@ -2021,6 +2027,9 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
     if (const char* dir = getenv("R2_CACHE_DIR")) cacheDir = dir;
     else if (envFlag("R2_BACKGROUND") || envFlag("R2_HEADLESS") || getenv("R2_INPUT")) cacheDir = "build/test_cache/";
     else if (mods::portable()) cacheDir = mods::userDir();  // (else Aurora's own: %APPDATA%\Twin Snakes Recomp, the same)
+#ifdef __PROSPERO__
+    else cacheDir = mods::userDir() + "cache/";  // (PS5: the title folder; SDL has no home to put it in)
+#endif
     if (!cacheDir.empty()) {
         std::error_code ec;
         std::filesystem::create_directories(cacheDir, ec);
@@ -2028,6 +2037,16 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
         cfg.userPath = cacheDir.c_str();  // controller/keyboard bindings (input.json) too
     }
     cfg.desiredBackend = BACKEND_AUTO;
+#ifdef __PROSPERO__
+    // PS5: no window; the console's display through VK_KHR_display (Dawn's PS5 surface source, patches/dawn,
+    // and Aurora's, patches/aurora/0054): 1920x1080 at 59.94 Hz, else the display's first mode (logged)
+    cfg.desiredBackend = BACKEND_VULKAN;
+    cfg.surface.type = AURORA_SURFACE_PS5_DISPLAY_PLANE;
+    cfg.surface.width = 1920;
+    cfg.surface.height = 1080;
+    cfg.surface.scale = 1.0f;
+    cfg.surface.ps5.refreshMilliHz = 59940;
+#endif
     cfg.msaa = settings::get().msaa >= 4 ? 4 : 1;  // (WebGPU: 1 or 4 samples)
     cfg.vsync = false;  // the game paces itself on the emulated retrace
     s_testClear = envFlag("R2_GFX_TEST");
@@ -2054,7 +2073,11 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
     // (Linux desktops match the window to mgs-snakes.desktop - the AppImage's - by this id)
     SDL_SetHint(SDL_HINT_APP_ID, "mgs-snakes");
     // smaller screens (the Steam Deck's 1280x800 desktop): a 4:3 window that fits its usable area
+#ifdef __PROSPERO__
+    if (false) {  // (PS5: the display surface's size above; SDL's video is the dummy driver)
+#else
     if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+#endif
         SDL_Rect usable{};
         if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable) && usable.h > 0 && usable.h < 1000) {
             const int h = std::max(480, usable.h - 60), w = h * 4 / 3;
@@ -2089,6 +2112,10 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
     cfg.mem1Size = 0;
     cfg.mem2Size = 0;
     if (envFlag("R2_HEADLESS")) cfg.surface.type = AURORA_SURFACE_HEADLESS;
+#ifdef __PROSPERO__
+    cfg.windowWidth = cfg.surface.width;  // (what the runtime reads as the window: the display mode)
+    cfg.windowHeight = cfg.surface.height;
+#endif
     cfg.startFullscreen = settings::get().fullscreen;
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--fullscreen")) cfg.startFullscreen = settings::get().fullscreen = true;
@@ -2125,6 +2152,9 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
     static const char* backends[] = {"auto", "D3D11", "D3D12", "Metal", "Vulkan", "OpenGL", "OpenGL ES", "WebGPU", "null"};
     logf("gfx", "Aurora up: %s backend, window %ux%u", backends[info.backend], info.windowSize.width, info.windowSize.height);
     sysinfo::logDisplay();
+#ifdef __PROSPERO__
+    ps5::padAttach();  // the DualSense as an SDL virtual gamepad (ps5/game/ps5_pad.cpp), before input looks
+#endif
     input::init(true);  // (before the launcher: the controllers drive it)
     // the launcher; also when there is no usable disc (it asks for one: setting off or not)
     launcherSetDisc(disc, discNote);

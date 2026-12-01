@@ -40,6 +40,12 @@
 #include "runtime.h"
 #include "settings.h"
 
+#ifdef __PROSPERO__
+namespace ps5 {
+void audioAttach(SDL_AudioDeviceID device);  // ps5/game/ps5_audio.cpp: SDL's mix to the console's output
+}
+#endif
+
 namespace rt::audio {
 
 namespace {
@@ -132,6 +138,9 @@ bool openStream() {
         return false;
     }
     SDL_SetAudioStreamGain(s_stream, s_gain);
+#ifdef __PROSPERO__
+    ps5::audioAttach(SDL_GetAudioStreamDevice(s_stream));
+#endif
     s_playing = false;
     s_ratio = 1.f;
     s_fullSinceTb = 0;

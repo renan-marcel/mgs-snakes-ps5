@@ -9,7 +9,8 @@
 // The runtime's user folder (mods::userDir: settings, saves, cheats, textures) is the title folder,
 // R2_USER_DIR (a title may not chdir: "Operation not permitted").
 // Until main installs its own crash report, a crash writes its signal, address and call stack here.
-// Defaults (an r2_env.txt line wins): R2_NO_GFX=1 until the picture works on the console (M5).
+// Defaults (an r2_env.txt line wins): R2_LAUNCHER=0 (the disc comes from the title folder; the launcher would
+// wait for a controller). R2_NO_GFX=1 in r2_env.txt runs without a picture (M4's boot).
 #include <sys/cdefs.h>  // (the SDK's execinfo.h needs it first)
 #include <execinfo.h>
 #include <signal.h>
@@ -92,7 +93,12 @@ void startup(int& argc, char**& argv) {
     readEnvironment(folder + "r2_env.txt");
     setenv("R2_LOG_DIR", (folder + "logs").c_str(), 0);
     setenv("R2_PS5_LOG", logfile_path(), 1);  // (main.cpp: the session log is this launch log)
-    setenv("R2_NO_GFX", "1", 0);
+    setenv("R2_LAUNCHER", "0", 0);
+    // SDL's audio: its dummy driver mixes in real time; ps5_audio.cpp takes the mix to sceAudioOut
+    setenv("SDL_AUDIO_DRIVER", "dummy", 0);
+    setenv("SDL_AUDIO_FREQUENCY", "48000", 0);
+    setenv("SDL_AUDIO_CHANNELS", "2", 0);
+    setenv("SDL_AUDIO_FORMAT", "F32", 0);
     bool haveDisc = false;
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--disc")) haveDisc = true;
@@ -117,7 +123,8 @@ void startup(int& argc, char**& argv) {
             argv = args.data();
         }
     }
-    logfile_line("ps5_startup: main starts (R2_NO_GFX=%s, R2_LOG_DIR=%s)", getenv("R2_NO_GFX"), getenv("R2_LOG_DIR"));
+    logfile_line("ps5_startup: main starts (R2_NO_GFX=%s, R2_LAUNCHER=%s, R2_LOG_DIR=%s)", getenv("R2_NO_GFX") ? getenv("R2_NO_GFX") : "-",
+                 getenv("R2_LAUNCHER"), getenv("R2_LOG_DIR"));
     heartbeatStart();
 }
 
