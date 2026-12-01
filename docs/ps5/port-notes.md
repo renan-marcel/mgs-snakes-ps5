@@ -14,7 +14,7 @@ Working record for the PS5 proof of concept (design: `docs/superpowers/specs/202
 | M2 Dawn: present | yes | yes | yes (2026-12-01) | owner saw the green triangle on the TV; display mode not recorded (no klog, below) |
 | Game code (PowerPC recompiled) for the PS5 target | yes (2026-12-01) | not yet | no | 97/97 files, no diagnostics, 219 MB of objects; see below |
 | M3 Aurora through Dawn (probe PPSA99202) | yes (2026-12-01) | yes (2026-12-01) | runs (2026-12-01): 600 frames in 9.99 s (60 fps), clean shutdown; picture wrong in the first run (EFB never cleared: `GXSetCopyClear` alone), fixed with `GXClear`, re-run pending | log `/data/homebrew/PPSA99202/logs/aurora_probe.txt` (`ps5/tools/fetch-log.py`); adapter "PlayStation 5 GPU (RADV NAVI21)", Mesa 26.2.0; SQLite caches still fail to open ("unable to open database file") |
-| M4 Headless boot | | | | |
+| M4 Headless boot (PPSA99203, `R2_NO_GFX=1`) | yes (2026-12-01) | yes (2026-12-01) | yes (2026-12-01): disc 1 identified (GGSEA4 USA rev 0, recompiled code matches), guest arena at 64 GiB, `__start` at 80005240, Dolphin OS and the SDK libraries up, `mgso.rel` linked at 7F008000, 10 fibers, **stage n_title (title and menus) at 16.5 s**, no error | first boot crashed in `getcwd` (the console's import jumps to non-code): defined in the title; `chdir` not permitted: user folder = title folder (`R2_USER_DIR`); logs: one per launch with stderr in it (klog unreachable); heartbeat every 10 s (retraces, guest/heap/direct memory) pending its first run |
 | M5 Title screen / gameplay | | | | |
 
 ## Stack actually used

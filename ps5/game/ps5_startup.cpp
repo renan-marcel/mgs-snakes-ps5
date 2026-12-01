@@ -31,6 +31,7 @@ extern "C" void catchReturnFromMain(int status);  // platform.c: closes the titl
 namespace ps5 {
 
 void startup(int& argc, char**& argv);
+void heartbeatStart();  // ps5_heartbeat.cpp: a line every 10 s
 
 // Early crashes (before main's own handler): the signal, the faulting address, where (rip), the call stack.
 // startup's own address is logged first, so an address maps to the link map (mgs_snakes.ps5link/link/title.map).
@@ -117,6 +118,7 @@ void startup(int& argc, char**& argv) {
         }
     }
     logfile_line("ps5_startup: main starts (R2_NO_GFX=%s, R2_LOG_DIR=%s)", getenv("R2_NO_GFX"), getenv("R2_LOG_DIR"));
+    heartbeatStart();
 }
 
 }  // namespace ps5
