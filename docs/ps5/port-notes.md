@@ -112,3 +112,19 @@ export PS5_MESA_DIR=$L/PS5_Longshot_Plus/.local/projects/PS5_Mesa
 ps5/tools/build.sh
 ps5/tools/deploy.sh && ps5/tools/run.sh starter   # needs PS5_Vulkan/.env with the console's address
 ```
+
+## M4 on the console: running and memory (2026-12-01, 90 s at the title screen, no picture)
+
+- Alive throughout: 608-611 retraces every heartbeat (about 10.15 s apart): 60 Hz; game thread 5-6% busy at the
+  title screen (44% while booting). Closed by the owner; no error. (`R2_NO_GFX=1`: a black screen is expected.)
+- Memory, steady from 20 s on:
+  - guest arena 208 MiB: MEM1 + heap extension 32 MiB (one object, mapped twice), 176 MiB committed (fiber stacks,
+    16 MiB each as they start; the locked cache, the port arena, pages past MEM1)
+  - platform heap: 32 MiB in use of 44 MiB mapped (peak 44), 3 arenas, no libc fallbacks
+  - graphics: none yet (M5)
+  - direct memory free: 12,023 of 12,288 MiB
+- So Longshot's memory machinery (texture budgets, memory floors, staged pipeline builds, offset allocator) is not
+  needed for the guest or the heap; graphics (M5) are the open part. Fiber stacks could be committed on demand
+  (16 MiB each now) if memory ever matters.
+- A launch closed 0.8 s in (log cut mid-line, no exit line, no crash record) just before: the owner opening the
+  title twice, not a fault.
