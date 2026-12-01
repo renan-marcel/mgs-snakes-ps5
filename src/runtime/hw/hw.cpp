@@ -15,7 +15,6 @@
 #include <vector>
 #include <unordered_map>
 
-#include "../card_image.h"
 #include "../mods.h"
 #include "../achievements.h"
 #include "../runtime.h"
@@ -706,42 +705,14 @@ void cardInit(int slot, const std::string& path) {
     }
     const u32 size = (m.id & 0xFC) * 1024 * 1024 / 8;
     m.data.assign(size, 0xFF);  // erased flash
-#ifdef __PROSPERO__
-    // PS5: a card the game can use from the start. A new card, and one never formatted (every byte still the
-    // erased flash's 0xFF), are formatted here as the save importer does (dolphin_import.cpp), so the game finds a
-    // formatted, empty card instead of stopping at its memory card screen to ask for a format (the controller may
-    // not be set up yet). A card with anything on it, even a damaged one, is left as it is: no save is lost.
-    // cardSyncSram (after cardInit) takes the console's flash ID from the new header, so the card is this one's.
-    const auto formatHere = [&](const char* what) {
-        const uint64_t ticks = uint64_t(time(nullptr) - 946684800) * kTbClock;
-        card::format(m.data, ticks);
-        logf("card", "slot %c: %s %s: formatted here (%u Mbit, %u blocks free)", 'A' + slot, what, path.c_str(),
-             m.id & 0xFC, size / 0x2000 - 5);
-    };
-#endif
     if (f) {
         fread(m.data.data(), 1, size, f);
         fclose(f);
         logf("card", "slot %c: %s (%u Mbit, %u blocks)", 'A' + slot, path.c_str(), m.id & 0xFC, size / 0x2000 - 5);
-#ifdef __PROSPERO__
-        if (std::all_of(m.data.begin(), m.data.end(), [](u8 b) { return b == 0xFF; })) {
-            formatHere("never formatted card");
-            if (FILE* fw = fopen(path.c_str(), "wb")) {
-                fwrite(m.data.data(), 1, size, fw);
-                fclose(fw);
-            }
-        }
-#endif
     } else if (FILE* f2 = fopen(path.c_str(), "wb")) {
-#ifdef __PROSPERO__
-        formatHere("new card");
-        fwrite(m.data.data(), 1, size, f2);
-        fclose(f2);
-#else
         fwrite(m.data.data(), 1, size, f2);  // a new, unformatted card
         fclose(f2);
         logf("card", "slot %c: new card %s (unformatted)", 'A' + slot, path.c_str());
-#endif
     } else {
         logf("card", "slot %c: cannot create %s; no card", 'A' + slot, path.c_str());
         return;
