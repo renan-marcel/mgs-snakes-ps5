@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "logfile.h"
 #include "platform.h"
@@ -45,6 +46,8 @@ main(int argc, char *argv[])
    char user_path[160], cache_path[160];
    snprintf(user_path, sizeof user_path, "%suser", logfile_title_folder());
    snprintf(cache_path, sizeof cache_path, "%scache", logfile_title_folder());
+   (void)mkdir(user_path, 0777);   /* (Aurora's SQLite caches open files in these) */
+   (void)mkdir(cache_path, 0777);
    AuroraConfig config;
    memset(&config, 0, sizeof config);
    config.appName = "aurora_probe";
