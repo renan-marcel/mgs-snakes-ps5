@@ -1,0 +1,28 @@
+--- a/lib/gx/command_processor.cpp
++++ b/lib/gx/command_processor.cpp
+@@ -1916,7 +1916,11 @@
+     state.dirty |= DirtyUniform;
+   }
+   if (useUber) {
++#if defined(__cpp_lib_atomic_ref)
+     std::atomic_ref{gfx::detail::resources().stats.uberDraws}.fetch_add(1, std::memory_order_relaxed);
++#else
++    __atomic_fetch_add(&gfx::detail::resources().stats.uberDraws, 1, __ATOMIC_RELAXED);
++#endif
+   }
+ 
+   const bool uniformValid = (state.dirty & DirtyUniform) == 0 && cache.uniformRange.size != 0;
+--- a/lib/gx/pipeline.cpp
++++ b/lib/gx/pipeline.cpp
+@@ -64,7 +64,11 @@
+ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
+   gfx::CompiledPipeline pipeline;
+   if (!gfx::get_pipeline(data.pipeline, pipeline)) {
++#if defined(__cpp_lib_atomic_ref)
+     std::atomic_ref{gfx::detail::resources().stats.skippedDraws}.fetch_add(1, std::memory_order_relaxed);
++#else
++    __atomic_fetch_add(&gfx::detail::resources().stats.skippedDraws, 1, __ATOMIC_RELAXED);
++#endif
+     return;
+   }
+   const auto& resources = gfx::detail::resources();

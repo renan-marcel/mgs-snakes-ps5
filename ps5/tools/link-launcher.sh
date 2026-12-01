@@ -14,6 +14,9 @@ inputs=() output=
 while (( $# )); do
     case $1 in
         -o) output=$2; shift ;;
+        # zlib: RADV's archive (linked --whole-archive) already holds one; a second copy duplicates every
+        # symbol. Aurora's zlib-ng is built in zlib-compatible mode, so its users take RADV's instead.
+        */zlib-build/libz.a) ;;
         *.o | *.obj | *.a) inputs+=("$1") ;;
     esac
     shift

@@ -10,6 +10,13 @@ function(ps5_title target sce_sys)
         RULE_LAUNCH_LINK "bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/link-launcher.sh ${sce_sys} ${PS5_DIST} --")
 endfunction()
 
+# The SDK's libc++ (18.1) has std::jthread and std::stop_token, which Aurora uses, only as experimental
+foreach(target aurora_core aurora_gx aurora_vi aurora_pad aurora_si aurora_gd aurora_mtx)
+    if(TARGET ${target})
+        target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+    endif()
+endforeach()
+
 add_library(ps5_platform STATIC platform/platform.c platform/ps5_libc.c platform/logfile.c)
 target_include_directories(ps5_platform PUBLIC platform)
 

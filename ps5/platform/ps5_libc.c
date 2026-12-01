@@ -31,3 +31,32 @@ int isatty(int fd)
    (void)fd;
    return 0;
 }
+
+/* No processes and no file owners on the console. Callers: SDL3's process creation (setsid, vfork), ImGui's
+ * default "open in shell" (fork), SQLite's unix VFS (fchown). Each fails as a POSIX system without them would. */
+pid_t fork(void)
+{
+   errno = ENOSYS;
+   return -1;
+}
+
+pid_t vfork(void)
+{
+   errno = ENOSYS;
+   return -1;
+}
+
+pid_t setsid(void)
+{
+   errno = ENOSYS;
+   return -1;
+}
+
+int fchown(int fd, uid_t owner, gid_t group)
+{
+   (void)fd;
+   (void)owner;
+   (void)group;
+   errno = ENOSYS;
+   return -1;
+}
