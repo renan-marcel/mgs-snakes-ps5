@@ -1,11 +1,12 @@
 /* PS5 port, M3: Aurora through Dawn on the console (from extern/aurora/examples/simple.c).
  *
  * Aurora starts with the PS5 display-plane surface (patches/aurora/0054), then clears the screen red, green
- * and blue for 2 s each (GXSetCopyClear), 600 frames, and closes. The log is
+ * and blue for 2 s each (GXClear), 600 frames, and closes. The log is
  * /data/homebrew/PPSA99202/logs/aurora_probe.txt: Aurora's own lines, then "aurora_probe: ..." ones. */
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <dolphin/gx.h>
+#include <dolphin/gx/GXAurora.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -88,7 +89,10 @@ main(int argc, char *argv[])
             logfile_line("aurora_probe: aurora_begin_frame false (%d so far)", skipped);
          continue;
       }
+      /* GXSetCopyClear only stores the colour for a later GXCopyDisp; Aurora's GXClear clears the EFB now
+       * (the first try showed the uncleared EFB: colours flashing) */
       GXSetCopyClear(colours[(frame / 120) % 3], GX_MAX_Z24);
+      GXClear(GX_TRUE, GX_TRUE, GX_TRUE, colours[(frame / 120) % 3], GX_MAX_Z24);
       aurora_end_frame();
       if (frame % 60 == 0)
          logfile_line("aurora_probe: frame %d at %.2f s", frame, now_seconds() - start);

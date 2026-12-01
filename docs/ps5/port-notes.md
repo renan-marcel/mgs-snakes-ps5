@@ -13,7 +13,7 @@ Working record for the PS5 proof of concept (design: `docs/superpowers/specs/202
 | M2 Dawn: offscreen render | yes | yes | yes, inferred (2026-12-01) | presents only after the read-back pixels matched (centre green, corner red) |
 | M2 Dawn: present | yes | yes | yes (2026-12-01) | owner saw the green triangle on the TV; display mode not recorded (no klog, below) |
 | Game code (PowerPC recompiled) for the PS5 target | yes (2026-12-01) | not yet | no | 97/97 files, no diagnostics, 219 MB of objects; see below |
-| M3 Aurora through Dawn | | | | |
+| M3 Aurora through Dawn (probe PPSA99202) | yes (2026-12-01) | yes (2026-12-01) | runs (2026-12-01): 600 frames in 9.99 s (60 fps), clean shutdown; picture wrong in the first run (EFB never cleared: `GXSetCopyClear` alone), fixed with `GXClear`, re-run pending | log `/data/homebrew/PPSA99202/logs/aurora_probe.txt` (`ps5/tools/fetch-log.py`); adapter "PlayStation 5 GPU (RADV NAVI21)", Mesa 26.2.0; SQLite caches still fail to open ("unable to open database file") |
 | M4 Headless boot | | | | |
 | M5 Title screen / gameplay | | | | |
 
