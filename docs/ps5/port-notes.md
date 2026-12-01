@@ -8,10 +8,10 @@ Working record for the PS5 proof of concept (design: `docs/superpowers/specs/202
 |---|---|---|---|---|
 | M1 PS5_VulkanTemplate on the catalog's pins | yes (2026-12-01) | yes (2026-12-01) | yes (2026-12-01, owner opened the title on the console and reported it working; no klog captured, display mode not recorded) | `dist/PPSA99130/eboot.bin` 29,868,029 bytes, signed and inspected; 19 samples; RADV `0f86253f674` |
 | M2 Dawn library (`libwebgpu_dawn.a`, Vulkan only) | yes (2026-12-01) | n/a | n/a | 49 MB, 874 members; `patches/dawn/0001-ps5-platform.patch` |
-| M2 Dawn probe title PPSA99201 | yes (2026-12-01) | yes (2026-12-01) | not yet | `build/ps5/dist/PPSA99201/eboot.bin` 28,536,455 bytes, signed |
-| M2 Dawn: adapter + device | | | not yet | |
-| M2 Dawn: offscreen render | | | not yet | |
-| M2 Dawn: present | | | not yet | |
+| M2 Dawn probe title PPSA99201 | yes (2026-12-01) | yes (2026-12-01) | yes (2026-12-01) | `build/ps5/dist/PPSA99201/eboot.bin` 28,536,455 bytes, signed |
+| M2 Dawn: adapter + device | yes | yes | yes, inferred (2026-12-01) | the probe presents only after this stage passed |
+| M2 Dawn: offscreen render | yes | yes | yes, inferred (2026-12-01) | presents only after the read-back pixels matched (centre green, corner red) |
+| M2 Dawn: present | yes | yes | yes (2026-12-01) | owner saw the green triangle on the TV; display mode not recorded (no klog, below) |
 | Game code (PowerPC recompiled) for the PS5 target | yes (2026-12-01) | not yet | no | 97/97 files, no diagnostics, 219 MB of objects; see below |
 | M3 Aurora through Dawn | | | | |
 | M4 Headless boot | | | | |
@@ -61,6 +61,11 @@ Build environment:
 7. No desktop build on this PC yet: `tools/build.ps1` needs clang-cl; Visual Studio 18 Enterprise has
    `VC/Tools/Llvm` but without `clang-cl.exe` (the "C++ Clang tools" component is not installed), and
    BuildTools 18 has no LLVM. The recompiler was built in WSL instead (below).
+
+8. No log from the console yet (2026-12-01): port 3232 accepts a connection but sent nothing while the
+   probe ran (9081, 9998, 9999 closed), so the `dawn_probe:` lines and Dawn's display-mode lines were not
+   seen. Logs to a file in the title folder, read back over FTP (as Longshot's `ps5_logfile.c`), are the
+   next step: M4/M5 need logs that tell a runtime failure from a graphics one.
 
 ## Changes needed (this repository)
 
