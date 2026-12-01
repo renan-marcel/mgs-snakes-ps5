@@ -930,6 +930,14 @@ static bool automatedRun() { return getenv("R2_BACKGROUND") || getenv("R2_HEADLE
 
 #ifndef _WIN32
 static void setupLogOutput(int, char**) {
+#ifdef __PROSPERO__
+    // PS5: stderr is already this launch's log file, written line by line (ps5/game/ps5_startup.cpp); the
+    // log writer's pipe would capture descriptor 2, which the console's stderr stream does not write to
+    if (const char* p = getenv("R2_PS5_LOG"); p && *p) {
+        s_sessionLog = p;
+        return;
+    }
+#endif
     if (getenv("R2_LOG_STDERR")) return;
     std::string dir;
     if (const char* d = getenv("R2_LOG_DIR"); d && *d) {

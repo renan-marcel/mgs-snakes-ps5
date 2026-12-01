@@ -1,7 +1,8 @@
 // PS5: what the console does not give a title at launch, before main's first line (main.cpp calls it).
 //
 // The title folder is /data/homebrew/PPSA99203/ (ps5/tools: deploy uploads there):
-//   logs/            the session log (R2_LOG_DIR) and ps5_startup.txt (this file's lines)
+//   logs/            one log per launch, launch_<date>_<time>.txt (the last 10): this file's lines, then
+//                    everything the game writes to stderr (its session log), on disk line by line
 //   r2_env.txt       optional, NAME=VALUE per line (# comments): the environment a desktop run would have.
 //                    Only R2_*, HOS_* and SDL_* names are taken.
 //   disc1.rvz        the owner's disc 1 image (any of disc1.rvz, disc1.iso, disc1.gcm): --disc
@@ -81,7 +82,7 @@ static void readEnvironment(const std::string& path) {
 
 void startup(int& argc, char**& argv) {
     platform_init("mgs_snakes");
-    const int logError = logfile_open(kTitleId, "ps5_startup");
+    const int logError = logfile_open_launch(kTitleId, "launch", 10);
     const std::string folder = logfile_title_folder();  // "/data/homebrew/PPSA99203/"
     logfile_line("ps5_startup: title folder %s (log: %s); ps5::startup at %p", folder.c_str(),
                  logError ? strerror(logError) : "open", reinterpret_cast<void*>(&startup));
@@ -89,6 +90,7 @@ void startup(int& argc, char**& argv) {
     setenv("R2_USER_DIR", folder.c_str(), 0);
     readEnvironment(folder + "r2_env.txt");
     setenv("R2_LOG_DIR", (folder + "logs").c_str(), 0);
+    setenv("R2_PS5_LOG", logfile_path(), 1);  // (main.cpp: the session log is this launch log)
     setenv("R2_NO_GFX", "1", 0);
     bool haveDisc = false;
     for (int i = 1; i < argc; i++)
