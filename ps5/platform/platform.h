@@ -87,6 +87,20 @@ struct pad_reading {
 int pad_readings(const struct pad_reading **readings);
 int pad_player_readings(int player, const struct pad_reading **readings);
 
+/* Player 0's motion sensors (on from the pad's open) and touch pad, as of the last pad_poll: the angular velocity
+ * in rad/s and the acceleration in g, each x, y, z; up to two touches in the touch pad's own units (the DualSense:
+ * about 1920 x 1080). false when there is no pad. */
+struct pad_motion {
+   float gyro[3], accel[3];
+   int touches;
+   struct {
+      uint16_t x, y;
+      uint8_t id;
+   } touch[2];
+   uint64_t timestamp_us;
+};
+bool pad_motion(struct pad_motion *motion);
+
 /* Rumble: the large and the small motor, 0..1 each; 0, 0 stops it. */
 void pad_vibrate(float large, float small);
 void pad_player_vibrate(int player, float large, float small);

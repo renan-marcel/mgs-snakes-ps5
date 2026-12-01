@@ -37,6 +37,7 @@ int scePadClose(int32_t handle);
 int scePadSetVibrationMode(int32_t handle, int32_t mode);
 int scePadSetVibration(int32_t handle, const void *vibration);
 int scePadSetLightBar(int32_t handle, const void *color);
+int scePadSetMotionSensorState(int32_t handle, bool enable);
 int sceAudioOutInit(void);
 int sceAudioOutOpen(int32_t user, int32_t type, int32_t index, uint32_t grain, uint32_t rate,
                     uint32_t format);
@@ -172,8 +173,37 @@ pad_player_open(int player, int32_t user, int attempts)
    }
    state->user = user;
    state->handle = handle;
-   say("pad: player %d opened for user %d, rumble mode %d", player, (int)user,
-       scePadSetVibrationMode(handle, PAD_VIBRATION_COMPATIBLE));
+   say("pad: player %d opened for user %d, rumble mode %d, motion sensors %d", player, (int)user,
+       scePadSetVibrationMode(handle, PAD_VIBRATION_COMPATIBLE), scePadSetMotionSensorState(handle, true));
+   return true;
+}
+
+/* A sample's motion and touch fields, in what platform.h calls reserved: the console's pad data puts after the
+ * buttons, sticks and analog triggers (0x00-0x09) two bytes of padding, the orientation (a quaternion, 0x0C),
+ * the acceleration (3 floats, in g, 0x1C), the angular velocity (3 floats, rad/s, 0x28) and the touch data
+ * (0x34: the number of touches, then up to two of x, y (16 bits each) and an id, 8 bytes each, from 0x3C),
+ * just before `connected` at 0x4C. */
+bool
+pad_motion(struct pad_motion *motion)
+{
+   const struct pad_player_state *state = pad_state(0);
+   if (!state)
+      return false;
+   const uint8_t *r = state->last.reserved; /* offset 0x0A */
+   memcpy(motion->accel, r + (0x1C - 0x0A), sizeof motion->accel);
+   memcpy(motion->gyro, r + (0x28 - 0x0A), sizeof motion->gyro);
+   const uint8_t count = r[0x34 - 0x0A];
+   motion->touches = count > 2 ? 2 : count;
+   for (int i = 0; i < 2; i++) {
+      const uint8_t *t = r + (0x3C - 0x0A) + i * 8;
+      uint16_t x, y;
+      memcpy(&x, t, 2);
+      memcpy(&y, t + 2, 2);
+      motion->touch[i].x = x;
+      motion->touch[i].y = y;
+      motion->touch[i].id = t[4];
+   }
+   motion->timestamp_us = state->last.timestamp_us;
    return true;
 }
 

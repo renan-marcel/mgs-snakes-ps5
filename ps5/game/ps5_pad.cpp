@@ -6,6 +6,9 @@
 // north; L1/R1 shoulders, L2/R2 triggers, L3/R3 stick clicks; Options = Start, the touch pad's click = Back (as PS5
 // Longshot Plus): the port's menu opens with Back + Start. Sony's vendor and DualSense product ids, so the game's
 // button prompts show PlayStation buttons. Rumble and the light bar go back to the pad.
+// The DualSense's own parts the runtime uses: the gyro and the accelerometer (gyro.cpp: gyro aiming in first
+// person) and the touch pad's fingers (gyro.cpp's default gyro button on a controller with a touch pad: a finger
+// on it), from scePad's motion and touch data (platform.c pad_motion). Its click stays Back (above).
 #include <SDL3/SDL.h>
 
 #include "platform.h"
@@ -20,10 +23,26 @@ static Sint16 axis(float v) {
     return Sint16(c * 32767.f);
 }
 
+static uint64_t s_lastMotionUs = 0;
+
 static void update(void*) {
     if (!s_joystick) return;
     pad p{};
     pad_poll(&p);
+    struct pad_motion m{};
+    if (pad_motion(&m) && m.timestamp_us != s_lastMotionUs) {
+        s_lastMotionUs = m.timestamp_us;
+        const Uint64 ns = Uint64(m.timestamp_us) * 1000;
+        float accel[3];
+        for (int i = 0; i < 3; i++) accel[i] = m.accel[i] * SDL_STANDARD_GRAVITY;  // (g to SDL's m/s^2)
+        SDL_SendJoystickVirtualSensorData(s_joystick, SDL_SENSOR_GYRO, ns, m.gyro, 3);
+        SDL_SendJoystickVirtualSensorData(s_joystick, SDL_SENSOR_ACCEL, ns, accel, 3);
+        for (int f = 0; f < 2; f++) {
+            const bool down = f < m.touches;
+            SDL_SetJoystickVirtualTouchpad(s_joystick, 0, f, down, down ? m.touch[f].x / 1920.f : 0.f,
+                                           down ? m.touch[f].y / 1080.f : 0.f, down ? 1.f : 0.f);
+        }
+    }
     const uint32_t h = p.held;
     struct {
         SDL_GamepadButton button;
@@ -75,6 +94,12 @@ void padAttach() {
                        (1u << SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) | (1u << SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) |
                        (1u << SDL_GAMEPAD_BUTTON_DPAD_UP) | (1u << SDL_GAMEPAD_BUTTON_DPAD_DOWN) |
                        (1u << SDL_GAMEPAD_BUTTON_DPAD_LEFT) | (1u << SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    static const SDL_VirtualJoystickSensorDesc sensors[2] = {{SDL_SENSOR_GYRO, 250.f}, {SDL_SENSOR_ACCEL, 250.f}};
+    static const SDL_VirtualJoystickTouchpadDesc touchpad = {2, {}};
+    desc.nsensors = 2;
+    desc.sensors = sensors;
+    desc.ntouchpads = 1;
+    desc.touchpads = &touchpad;
     desc.name = "DualSense Wireless Controller";
     desc.Update = update;
     desc.Rumble = rumble;
@@ -86,7 +111,8 @@ void padAttach() {
     }
     // (opened here so Update runs from the first SDL_UpdateJoysticks; the runtime opens it as a gamepad too)
     s_joystick = SDL_OpenJoystick(id);
-    rt::logf("ps5", "pad: DualSense as SDL virtual gamepad %u%s", unsigned(id), s_joystick ? "" : " (could not open it)");
+    rt::logf("ps5", "pad: DualSense as SDL virtual gamepad %u (gyro, accelerometer, touch pad)%s", unsigned(id),
+             s_joystick ? "" : " (could not open it)");
 }
 
 }  // namespace ps5
