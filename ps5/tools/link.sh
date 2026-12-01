@@ -50,8 +50,13 @@ if "$sdk/bin/llvm-nm" --defined-only "$sdk/target/lib/libps5platform.a" 2>/dev/n
     radv_link_flags+=(--defsym=localeconv=ps5_localeconv --version-script "$work/link/localeconv-local.map")
 fi
 # The libc names ps5/platform/ps5_libc.c defines stay inside the title (it may export no libc name)
-printf '{\n    local:\n        syscall;\n        isatty;\n        fork;\n        vfork;\n        setsid;\n        fchown;\n};\n' \
-    > "$work/link/local.map"
+{
+    printf '{\n    local:\n'
+    for name in syscall isatty fork vfork setsid fchown strsignal backtrace_symbols readlinkat pathconf; do
+        printf '        %s;\n' "$name"
+    done
+    printf '};\n'
+} > "$work/link/local.map"
 link() {
     "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" "$@" \
         --version-script "$native/app-symbols.map" --version-script "$work/link/local.map" \

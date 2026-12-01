@@ -33,6 +33,10 @@ static long gettid() {  // (macOS has no gettid: the thread's system-wide id)
     return long(id);
 }
 #endif
+#ifdef __PROSPERO__
+#include <pthread_np.h>
+static long gettid() { return long(pthread_getthreadid_np()); }  // (PS5: FreeBSD's thread id)
+#endif
 #include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -1152,8 +1156,17 @@ static std::string androidDisc() {
 }
 #endif
 
+#ifdef __PROSPERO__
+namespace ps5 {
+void startup(int& argc, char**& argv);  // ps5/game/ps5_startup.cpp: environment, --disc, log folder
+}
+#endif
+
 int main(int argc, char** argv) {
     using namespace rt;
+#ifdef __PROSPERO__
+    ps5::startup(argc, argv);
+#endif
 #ifndef _WIN32
     s_argv = argv;
 #endif

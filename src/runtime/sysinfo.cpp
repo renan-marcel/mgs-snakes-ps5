@@ -29,6 +29,8 @@
 #include <libproc.h>
 #include <mach/mach.h>
 #include <sys/sysctl.h>
+#elif defined(__PROSPERO__)
+#include <ps5platform/kernel.h>  // (PS5: the console's direct memory, sceKernel*DirectMemorySize)
 #else
 #include <sys/sysinfo.h>
 #endif
@@ -201,6 +203,13 @@ void logStart() {
                       os = sysctlText("kern.osproductversion");
     logf("pc", "Mac %s, %s, macOS %s", model.empty() ? "?" : model.c_str(), chip.empty() ? "?" : chip.c_str(),
          os.empty() ? "?" : os.c_str());
+#elif defined(__PROSPERO__)
+    const int64_t total = sceKernelGetDirectMemorySize();
+    int64_t at = 0;
+    size_t largest = 0;
+    sceKernelAvailableDirectMemorySize(0, total, 0x10000, &at, &largest);
+    logf("pc", "PS5: %u hardware threads, AVX2 %s; direct memory %lld MiB, largest free block %llu MiB", cores,
+         hasAvx2() ? "yes" : "no", (long long)(total >> 20), (unsigned long long)(largest >> 20));
 #else
     struct ::sysinfo si{};
     ::sysinfo(&si);

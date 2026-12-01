@@ -24,3 +24,11 @@ target_include_directories(ps5_platform PUBLIC platform)
 add_executable(aurora_probe probes/aurora_probe.c)
 target_link_libraries(aurora_probe PRIVATE ps5_platform aurora::core aurora::gx aurora::vi)
 ps5_title(aurora_probe "${CMAKE_CURRENT_SOURCE_DIR}/probes/aurora_sce_sys")
+
+# M4: the game (PPSA99203). mgs_snakes is the desktop program's target (the top-level CMakeLists.txt);
+# here it gets the PS5 start-up (environment, --disc, log folder) and becomes a title.
+if(TARGET mgs_snakes)
+    target_sources(mgs_snakes PRIVATE game/ps5_startup.cpp)
+    target_link_libraries(mgs_snakes PRIVATE ps5_platform)
+    ps5_title(mgs_snakes "${CMAKE_CURRENT_SOURCE_DIR}/game/sce_sys")
+endif()

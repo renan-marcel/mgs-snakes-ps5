@@ -20,6 +20,17 @@
 #include <sys/ucontext.h>
 #include <unistd.h>
 #define MAP_FIXED_NOREPLACE 0
+#elif defined(__PROSPERO__)
+// PS5: the platform layer's arena (ps5platform/shm.h): a reserved range, MEM1 one object mapped twice in
+// it, pages committed from direct memory (a title's anonymous mappings come out of its small flexible
+// budget). FreeBSD's signal context. No ELF program headers to hash: save states are per session.
+#include <ps5platform/shm.h>
+#include <pthread.h>
+#include <pthread_np.h>
+#include <signal.h>
+#include <sys/mman.h>
+#include <sys/ucontext.h>
+#include <unistd.h>
 #else
 #include <link.h>
 #include <pthread.h>
@@ -46,13 +57,22 @@ namespace rt {
 u8* g_base = nullptr;
 #ifdef _WIN32
 static HANDLE s_mem1 = nullptr;
+#elif defined(__PROSPERO__)
+static ps5_shm s_mem1{};  // MEM1, mapped twice (0x80000000 and 0xC0000000)
 #else
 static int s_mem1 = -1;  // memfd: MEM1, mapped twice (0x80000000 and 0xC0000000)
 #endif
 static u8* s_stacks = nullptr;
 
+#ifdef __PROSPERO__
+// PS5: nothing is granted at or above 1 TiB; RADV keeps [8, 12) and [256, 512) GiB, the platform heap
+// [128, 144) GiB (PS5 Longshot Plus's host/ps5/win32_ps5.h): 64 GiB for the guest, 68 GiB for the stacks
+constexpr u64 kFixedGuestBase = 0x0000001000000000ull;
+constexpr u64 kFixedStacks = 0x0000001100000000ull;
+#else
 constexpr u64 kFixedGuestBase = 0x0000020000000000ull;  // 2 TiB: free in practice
 constexpr u64 kFixedStacks = 0x0000021000000000ull;
+#endif
 
 // R2_FAULT_DUMP="<spec>[;<spec>...]": on a guest access fault, log guest memory reached from the
 // registers. A spec is r<n> followed by steps, +<hex> (add) or * (load the word there), and
@@ -116,6 +136,8 @@ static unsigned long hostThreadId() {
     pthread_threadid_np(nullptr, &id);
     return (unsigned long)id;
 }
+#elif defined(__PROSPERO__)
+static unsigned long hostThreadId() { return (unsigned long)pthread_getthreadid_np(); }
 #else
 static unsigned long hostThreadId() { return (unsigned long)gettid(); }
 #endif
@@ -141,6 +163,8 @@ static bool commitPastMem1(u32 guest, bool write) {
         MEMORY_BASIC_INFORMATION mi{};  // another thread may have committed it meanwhile
         if (!VirtualQuery(g_base + guest, &mi, sizeof mi) || mi.State != MEM_COMMIT) return false;
     }
+#elif defined(__PROSPERO__)
+    if (ps5_vrange_commit(page, 0x10000, PROT_READ | PROT_WRITE) != 0) return false;
 #else
     // (the reservation's own pages: zero-filled once readable; again is harmless)
     if (mprotect(page, 0x10000, PROT_READ | PROT_WRITE) != 0) return false;
@@ -221,6 +245,9 @@ static void onSegv(int sig, siginfo_t* si, void* ucv) {
 #elif defined(__aarch64__)
     const bool write = faultWasWrite(uc);
     const void* at = reinterpret_cast<const void*>(uc->uc_mcontext.pc);
+#elif defined(__PROSPERO__) || defined(__FreeBSD__)
+    const bool write = (uc->uc_mcontext.mc_err & 2) != 0;  // page fault error code: W
+    const void* at = reinterpret_cast<const void*>(uc->uc_mcontext.mc_rip);
 #else
     const bool write = (uc->uc_mcontext.gregs[REG_ERR] & 2) != 0;  // page fault error code: W
     const void* at = reinterpret_cast<const void*>(uc->uc_mcontext.gregs[REG_RIP]);
@@ -271,6 +298,56 @@ bool memInit() {
     AddVectoredExceptionHandler(1, onAccessViolation);
     return true;
 }
+#elif defined(__PROSPERO__)
+// PS5: a 4 GiB reserved range at 64 GiB (else where the platform puts it), MEM1 and its heap extension one
+// direct-memory object mapped into it twice, the locked cache and the port arena committed; pages past
+// MEM1 are committed when touched (commitPastMem1), the fiber stacks per fiber (threads.cpp allocStack).
+static u8* reserveRange(u64 fixed, u64 size) {
+    void* p = nullptr;
+    if (ps5_vrange_reserve_at(reinterpret_cast<void*>(fixed), size) == 0) return reinterpret_cast<u8*>(fixed);
+    if (ps5_vrange_reserve(size, reinterpret_cast<void*>(fixed), 0x10000, &p) != 0) return nullptr;
+    return static_cast<u8*>(p);
+}
+
+bool memInit() {
+    if (int e = ps5_shm_create(kMem1Mapped, &s_mem1); e != 0) {
+        logf("mem", "ps5_shm_create(%u): %#x", kMem1Mapped, unsigned(e));
+        return false;
+    }
+    u8* base = reserveRange(kFixedGuestBase, 0x100000000ull);
+    if (!base) return false;
+    for (u32 at : {0x80000000u, 0xC0000000u}) {
+        void* view = nullptr;
+        if (int e = ps5_shm_map(&s_mem1, 0, kMem1Mapped, base + at, PS5_SHM_READ | PS5_SHM_WRITE, PS5_SHM_FIXED, &view);
+            e != 0 || view != base + at) {
+            logf("mem", "ps5_shm_map at %p: %#x", static_cast<void*>(base + at), unsigned(e));
+            return false;
+        }
+    }
+    // (0x7E000000-0x7FFFFFFF is translated by vm.cpp and never touched at g_base + a.)
+    if (ps5_vrange_commit(base + kLockedCache, 0x10000, PROT_READ | PROT_WRITE) != 0 ||
+        ps5_vrange_commit(base + kPortArena, kPortArenaSize, PROT_READ | PROT_WRITE) != 0)
+        return false;
+    g_base = base;
+    s_stacks = reserveRange(kFixedStacks, u64(kMaxFibers) * kFiberStackSize);
+    if (!s_stacks) return false;
+    logf("mem", "guest memory at %p (MEM1 %u KiB, mapped twice), fiber stacks at %p (%d x %u KiB reserved)%s",
+         static_cast<void*>(g_base), kMem1Mapped >> 10, static_cast<void*>(s_stacks), int(kMaxFibers),
+         unsigned(kFiberStackSize >> 10),
+         u64(g_base) != kFixedGuestBase || u64(s_stacks) != kFixedStacks ? " (not the fixed addresses)" : "");
+    s_guestThread = pthread_self();
+    s_haveGuestThread = true;
+    struct sigaction sa{};
+    sa.sa_sigaction = onSegv;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGBUS, &sa, nullptr);
+    return true;
+}
+
+// The fiber stacks' memory (threads.cpp allocStack): direct memory in the reserved range
+bool commitFiberStack(u8* lo, u64 size) { return ps5_vrange_commit(lo, size, PROT_READ | PROT_WRITE) == 0; }
 #else
 // Linux: a 4 GiB reservation (no access), MEM1 (and the heap extension after it) from a memfd
 // mapped into it twice, the locked cache and the port arena made accessible; pages past MEM1
@@ -378,6 +455,10 @@ HostLayout hostLayout() {
     }();
     return {base, hash, u64(g_base), u64(s_stacks)};
 }
+#elif defined(__PROSPERO__)
+// PS5: a position-independent title placed anew each launch, as on Android: a state loads only into the
+// session that made it. Its identity: this function's address.
+HostLayout hostLayout() { return {u64(&hostLayout), 0, u64(g_base), u64(s_stacks)}; }
 #elif !defined(_WIN32)
 extern "C" char __executable_start;  // the linker's: the start of the image
 // The executable segments as the loader mapped them. Not __executable_start..etext: that range

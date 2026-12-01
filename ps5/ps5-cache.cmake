@@ -56,3 +56,6 @@ set(AURORA_ENABLE_CARD OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_RMLUI OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+
+# The game and the runtime: the toolchain's -march=znver2 (R2_ARCH would add x86-64-v3 after it)
+set(R2_ARCH "" CACHE STRING "" FORCE)

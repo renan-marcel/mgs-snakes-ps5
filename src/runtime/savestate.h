@@ -138,6 +138,9 @@ struct HostLayout {
 };
 HostLayout hostLayout();
 u8* fiberStackRegion();
+#ifdef __PROSPERO__
+bool commitFiberStack(u8* lo, u64 size);  // memory.cpp: direct memory in the stacks' reserved range
+#endif
 constexpr u32 kMaxFibers = 16;
 constexpr u64 kFiberStackSize = 16ull << 20;  // as the main thread's (/STACK)
 }  // namespace rt
