@@ -52,7 +52,7 @@ fi
 # The libc names ps5/platform/ps5_libc.c defines stay inside the title (it may export no libc name)
 {
     printf '{\n    local:\n'
-    for name in syscall isatty fork vfork setsid fchown strsignal backtrace_symbols readlinkat pathconf; do
+    for name in syscall isatty fork vfork setsid fchown strsignal backtrace_symbols readlinkat pathconf getcwd; do
         printf '        %s;\n' "$name"
     done
     printf '};\n'

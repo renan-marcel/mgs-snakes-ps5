@@ -125,3 +125,28 @@ long pathconf(const char *path, int name)
    errno = EINVAL;
    return -1;
 }
+
+/* The working folder. A title may not chdir ("Operation not permitted") and the console's getcwd import lands on
+ * an address that is not code (the first boot crashed in it: src/runtime/main.cpp logSessionHeader). The
+ * working folder is taken as the title's user folder (R2_USER_DIR, ps5/game/ps5_startup.cpp), else "/". */
+char *getcwd(char *buffer, size_t size)
+{
+   const char *dir = getenv("R2_USER_DIR");
+   if (!dir || !*dir)
+      dir = "/";
+   const size_t length = strlen(dir);
+   if (!buffer) {
+      size = size ? size : length + 1;
+      buffer = malloc(size);
+      if (!buffer) {
+         errno = ENOMEM;
+         return NULL;
+      }
+   }
+   if (length + 1 > size) {
+      errno = ERANGE;
+      return NULL;
+   }
+   memcpy(buffer, dir, length + 1);
+   return buffer;
+}

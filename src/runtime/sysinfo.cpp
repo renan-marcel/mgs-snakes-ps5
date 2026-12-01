@@ -92,6 +92,8 @@ std::string parentName() {
 #elif defined(__APPLE__)
     char b[2 * MAXCOMLEN + 1] = "";
     return proc_name(int(getppid()), b, sizeof b) > 0 ? std::string(b) : std::string();
+#elif defined(__PROSPERO__)
+    return "the PS5 shell";  // (a title is always started by it; no /proc, and getppid is best left alone)
 #else
     char path[64];
     snprintf(path, sizeof path, "/proc/%d/comm", int(getppid()));
