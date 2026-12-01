@@ -7,9 +7,12 @@ Working record for the PS5 proof of concept (design: `docs/superpowers/specs/202
 | Milestone | Compiles | Links | Tested on hardware | Notes |
 |---|---|---|---|---|
 | M1 PS5_VulkanTemplate on the catalog's pins | yes (2026-12-01) | yes (2026-12-01) | yes (2026-12-01, owner opened the title on the console and reported it working; no klog captured, display mode not recorded) | `dist/PPSA99130/eboot.bin` 29,868,029 bytes, signed and inspected; 19 samples; RADV `0f86253f674` |
-| M2 Dawn: adapter + device | | | | |
-| M2 Dawn: offscreen render | | | | |
-| M2 Dawn: present | | | | |
+| M2 Dawn library (`libwebgpu_dawn.a`, Vulkan only) | yes (2026-12-01) | n/a | n/a | 49 MB, 874 members; `patches/dawn/0001-ps5-platform.patch` |
+| M2 Dawn probe title PPSA99201 | yes (2026-12-01) | yes (2026-12-01) | not yet | `build/ps5/dist/PPSA99201/eboot.bin` 28,536,455 bytes, signed |
+| M2 Dawn: adapter + device | | | not yet | |
+| M2 Dawn: offscreen render | | | not yet | |
+| M2 Dawn: present | | | not yet | |
+| Game code (PowerPC recompiled) for the PS5 target | yes (2026-12-01) | not yet | no | 97/97 files, no diagnostics, 219 MB of objects; see below |
 | M3 Aurora through Dawn | | | | |
 | M4 Headless boot | | | | |
 | M5 Title screen / gameplay | | | | |
@@ -52,9 +55,44 @@ Build environment:
    written): 260 files, 0 skipped, to `/data/homebrew/PPSA99130`; eboot.bin and param.json last, sizes
    checked. Console: ftpsrv v0.22 on 2121, port 3232 open (klogsrv's), 9081 closed.
 
+6. Dawn (`encounter/dawn@1155e0ed`, Aurora's `AURORA_DAWN_REF`): fetched as the GitHub tarball into
+   `C:\Users\Renan\Desktop\Longshot\PS5_Dawn\src`, dependencies with its own
+   `tools/fetch_dawn_dependencies.py -s` (from Windows), patched with `patches/dawn/0001-ps5-platform.patch`.
+7. No desktop build on this PC yet: `tools/build.ps1` needs clang-cl; Visual Studio 18 Enterprise has
+   `VC/Tools/Llvm` but without `clang-cl.exe` (the "C++ Clang tools" component is not installed), and
+   BuildTools 18 has no LLVM. The recompiler was built in WSL instead (below).
+
 ## Changes needed (this repository)
 
-None yet.
+- `patches/dawn/0001-ps5-platform.patch` (14 files, +166/-20), modeled on Dawn's `SWITCH` platform:
+  - `src/utils/platform.h`: `__PROSPERO__` → `DAWN_PLATFORM_IS_PS5`, POSIX.
+  - `DynamicLib.cpp`: no `dlopen` on PS5 (as Switch). `SystemUtils.cpp`: no executable/module path.
+  - `VulkanFunctions.cpp`: `vkGetInstanceProcAddr` from the linked driver's `vk_icdGetInstanceProcAddr`
+    (RADV's archive defines it); `BackendVk.cpp`: empty Vulkan library name.
+  - New surface source `SurfaceSourcePS5DisplayPlane` (`dawn.json` SType 18, `dawn_wire.json`,
+    `Surface.h/.cpp`) with width/height/refreshMilliHz; `VK_KHR_display` instance extension and its three
+    functions; `SwapChainVk.cpp` makes the surface with `vkCreateDisplayPlaneSurfaceKHR` (plane 0, opaque,
+    the mode asked for within 0.1 Hz, else the first; every mode logged), as Longshot's `hos_sdl_ps5.c`.
+  - `native/CMakeLists.txt`: on `PROSPERO` no dma-buf / opaque-FD memory services (Linux desktop only).
+- `ps5/dawn/build-dawn.sh`: Dawn for the console, Vulkan only, one static library.
+- `ps5/tools/link.sh`: the template's link (ran on the console in M1) + Longshot's `--gc-sections` and
+  weak-symbol pass; `SCE_SYS_DIR` and `DIST_DIR` as arguments.
+- `ps5/platform/platform.c/.h`: PS5_VulkanTemplate's (MIT): klog, splash, pad, sound, exit.
+- `ps5/platform/ps5_libc.c`: `syscall` (abseil's raw logging: `SYS_write` → `write()`, else ENOSYS) and
+  `isatty` (0), defined inside the title and kept local by `link.sh` (the native tool refuses a title that
+  exports libc names: "native converter does not yet publish application exports").
+- `ps5/probes/dawn_probe.cpp`, `build-probe.sh`, `sce_sys/` (PPSA99201, "Twin Snakes PS5 Dawn Probe").
+
+## Game code on the PS5 target (first try, 2026-12-01)
+
+- Recompiler built in WSL with clang 19 from its five sources + system libzstd (no CMake, nothing fetched):
+  `src/recompiler/{main,analysis,emit,ppc}.cpp src/common/disc_image.cpp -lzstd`.
+- Run on disc 1 (`roms/...(Disc 1).rvz`, USA): 18,808 functions, 1,248,168 instructions, 354 jump tables,
+  17.6 s; 99 files (125 MB) into `~/mgs-host/gen` in WSL (never in the repository).
+- Compiled with the SDK's `prospero-clang++`: `-std=c++20 -O2 -march=znver2 -fno-omit-frame-pointer
+  -ffunction-sections -fdata-sections -fno-strict-aliasing -fno-stack-protector -I src/runtime -I gen`
+  (the Linux flags but `-fno-pie`/`-fcf-protection`, which a PIE title cannot use): 97/97, no diagnostics,
+  567 s on 4 cores. Not linked yet: the runtime (`src/runtime`, SDL3, Aurora) is M3–M5.
 
 ## How to build M1 again
 
