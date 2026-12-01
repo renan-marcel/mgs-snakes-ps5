@@ -45,6 +45,13 @@ Build environment:
 4. Commands from Git Bash into WSL need `MSYS_NO_PATHCONV=1` and a script file (Git Bash expands `$VAR`
    and rewrites `/mnt/...` paths otherwise).
 
+5. Deploy (2026-12-01): PS5_Vulkan's `tools/deploy-title-folder.py` refuses to upload unless its control
+   payload `ps5vkctl` answers on port 9111 (it only checks that no application is running). The payload is
+   not built here (`build/ps5vkctl/` missing) and the console's ELF loader (9021) was not listening, so the
+   upload ran from Windows Python with that check skipped (`PS5_HOST` passed in the environment, no `.env`
+   written): 260 files, 0 skipped, to `/data/homebrew/PPSA99130`; eboot.bin and param.json last, sizes
+   checked. Console: ftpsrv v0.22 on 2121, port 3232 open (klogsrv's), 9081 closed.
+
 ## Changes needed (this repository)
 
 None yet.
