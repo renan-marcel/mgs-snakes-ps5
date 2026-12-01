@@ -48,8 +48,13 @@ mihawk-99/PS5_VulkanTemplate as the minimal graphics baseline.
    `lib/dawn/BackendBinding.cpp`. Keeps the whole renderer and its 30 patches.
 2. **Rewrite Aurora's backend on raw Vulkan.** Only if Dawn renders offscreen but cannot present after
    the surface path has been investigated.
-3. **Port SDL3 itself to the console.** Rejected: a shim for the ~240 calls actually used (≈90 in
-   `src/`, ≈150 in Aurora) costs less and follows Longshot's `hos_sdl_ps5.c`.
+3. **Port SDL3 itself to the console.** First rejected in favour of a shim. **Chosen instead on
+   2026-12-01** (owner's decision during M3 planning): Aurora uses ~150 SDL3 functions in 30 files and
+   SDL types throughout (`SDL_Event`, `SDL_Window`, `SDL_IOStream`), so a shim would be far more code and
+   reach deep into Aurora. SDL3 3.4.20 (Aurora's pin) is built for the PS5 with its dummy video/audio
+   drivers; the console's parts come in from outside: the display surface through Aurora's external
+   surface path (`AuroraSurfaceDesc`) and Dawn's PS5 surface source, the DualSense through an SDL virtual
+   joystick, sound through sceAudioOut.
 
 ## Design
 
@@ -65,7 +70,8 @@ mihawk-99/PS5_VulkanTemplate as the minimal graphics baseline.
   - **M3** the same path through Aurora.
   - **M4** headless boot of the recompiled game: guest mapping, MEM1 mirror, fault handler, fiber and
     thread stacks; guest mappings, host heap and graphics allocations measured separately.
-  - **M5** SDL3 shim (display, events, input, audio, timing, paths, other) → title screen → gameplay.
+  - **M5** PS5 services behind SDL3 (DualSense as a virtual joystick, sceAudioOut, paths) → title
+    screen → gameplay.
 - `docs/ps5/port-notes.md` records every change needed for this project, the milestone status table,
   and any Dawn blocker as: failing dependency/API/extension + smallest reproducing test.
 
