@@ -6,7 +6,7 @@ Working record for the PS5 proof of concept (design: `docs/superpowers/specs/202
 
 | Milestone | Compiles | Links | Tested on hardware | Notes |
 |---|---|---|---|---|
-| M1 PS5_VulkanTemplate on the catalog's pins | yes (2026-12-01) | yes (2026-12-01) | not yet | `dist/PPSA99130/eboot.bin` 29,868,029 bytes, signed and inspected; 19 samples; RADV `0f86253f674` |
+| M1 PS5_VulkanTemplate on the catalog's pins | yes (2026-12-01) | yes (2026-12-01) | yes (2026-12-01, owner opened the title on the console and reported it working; no klog captured, display mode not recorded) | `dist/PPSA99130/eboot.bin` 29,868,029 bytes, signed and inspected; 19 samples; RADV `0f86253f674` |
 | M2 Dawn: adapter + device | | | | |
 | M2 Dawn: offscreen render | | | | |
 | M2 Dawn: present | | | | |
