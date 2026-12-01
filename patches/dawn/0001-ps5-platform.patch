@@ -1,0 +1,489 @@
+diff --git a/src/dawn/common/DynamicLib.cpp b/src/dawn/common/DynamicLib.cpp
+index 0877d89..768aba4 100644
+--- a/src/dawn/common/DynamicLib.cpp
++++ b/src/dawn/common/DynamicLib.cpp
+@@ -37,9 +37,9 @@
+ #if DAWN_PLATFORM_IS(WINUWP)
+ #include "src/dawn/common/WindowsUtils.h"
+ #endif
+-#elif DAWN_PLATFORM_IS(POSIX)
++#elif DAWN_PLATFORM_IS(POSIX) && !DAWN_PLATFORM_IS(PS5)
+ #include <dlfcn.h>
+-#elif DAWN_PLATFORM_IS(SWITCH)
++#elif DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+ #else
+ #error "Unsupported platform for DynamicLib"
+ #endif
+@@ -126,16 +126,16 @@ bool DynamicLib::Open(const std::string& filename, std::string* error) {
+         *error =
+             "DynamicLib.Open: " + filename + " Windows Error: " + std::to_string(GetLastError());
+     }
+-#elif DAWN_PLATFORM_IS(POSIX)
++#elif DAWN_PLATFORM_IS(POSIX) && !DAWN_PLATFORM_IS(PS5)
+     mHandle = dlopen(filename.c_str(), RTLD_NOW);
+ 
+     if (mHandle == nullptr && error != nullptr) {
+         *error = dlerror();
+     }
+-#elif DAWN_PLATFORM_IS(SWITCH)
++#elif DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+     (void)filename;
+     if (error != nullptr) {
+-        *error = "Dynamic library loading is unavailable on Switch";
++        *error = "Dynamic library loading is unavailable on this platform";
+     }
+     mHandle = nullptr;
+ #else
+@@ -156,16 +156,16 @@ bool DynamicLib::OpenLoaded(const std::string& filename, std::string* error) {
+         *error = "DynamicLib.OpenLoaded: " + filename +
+                  " Windows Error: " + std::to_string(GetLastError());
+     }
+-#elif DAWN_PLATFORM_IS(POSIX)
++#elif DAWN_PLATFORM_IS(POSIX) && !DAWN_PLATFORM_IS(PS5)
+     mHandle = dlopen(filename.c_str(), RTLD_NOW | RTLD_NOLOAD);
+ 
+     if (mHandle == nullptr && error != nullptr) {
+         *error = dlerror();
+     }
+-#elif DAWN_PLATFORM_IS(SWITCH)
++#elif DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+     (void)filename;
+     if (error != nullptr) {
+-        *error = "Dynamic library loading is unavailable on Switch";
++        *error = "Dynamic library loading is unavailable on this platform";
+     }
+     mHandle = nullptr;
+ #else
+@@ -203,9 +203,9 @@ void DynamicLib::Close() {
+         // In ASAN builds, we have to leak the DLL instead in case it gets loaded again later.
+         FreeLibrary(static_cast<HMODULE>(mHandle));
+ #endif
+-#elif DAWN_PLATFORM_IS(POSIX)
++#elif DAWN_PLATFORM_IS(POSIX) && !DAWN_PLATFORM_IS(PS5)
+         dlclose(mHandle);
+-#elif DAWN_PLATFORM_IS(SWITCH)
++#elif DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+ #else
+ #error "Unsupported platform for DynamicLib"
+ #endif
+@@ -224,13 +224,13 @@ void* DynamicLib::GetProc(const std::string& procName, std::string* error) const
+     if (proc == nullptr && error != nullptr) {
+         *error = "Windows Error: " + std::to_string(GetLastError());
+     }
+-#elif DAWN_PLATFORM_IS(POSIX)
++#elif DAWN_PLATFORM_IS(POSIX) && !DAWN_PLATFORM_IS(PS5)
+     proc = reinterpret_cast<void*>(dlsym(mHandle, procName.c_str()));
+ 
+     if (proc == nullptr && error != nullptr) {
+         *error = dlerror();
+     }
+-#elif DAWN_PLATFORM_IS(SWITCH)
++#elif DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+     (void)procName;
+     if (error != nullptr) {
+         *error = "Dynamic symbol lookup is unavailable on Switch";
+diff --git a/src/dawn/common/SystemUtils.cpp b/src/dawn/common/SystemUtils.cpp
+index df995f3..085a893 100644
+--- a/src/dawn/common/SystemUtils.cpp
++++ b/src/dawn/common/SystemUtils.cpp
+@@ -161,7 +161,7 @@ std::optional<std::string> GetExecutablePath() {
+ std::optional<std::string> GetExecutablePath() {
+     return {};
+ }
+-#elif DAWN_PLATFORM_IS(SWITCH)
++#elif DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+ std::optional<std::string> GetExecutablePath() {
+     return {};
+ }
+@@ -219,7 +219,7 @@ std::optional<std::string> GetModulePath() {
+ std::optional<std::string> GetModulePath() {
+     return {};
+ }
+-#elif DAWN_PLATFORM_IS(SWITCH)
++#elif DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+ std::optional<std::string> GetModulePath() {
+     return {};
+ }
+diff --git a/src/dawn/dawn.json b/src/dawn/dawn.json
+index 65fe897..ff4b90c 100644
+--- a/src/dawn/dawn.json
++++ b/src/dawn/dawn.json
+@@ -4009,6 +4009,17 @@
+             {"name": "window", "type": "void", "annotation": "*"}
+         ]
+     },
++    "surface source PS5 display plane": {
++        "category": "structure",
++        "chained": "in",
++        "chain roots": ["surface descriptor"],
++        "tags": ["native"],
++        "members": [
++            {"name": "width", "type": "uint32_t", "default": 0},
++            {"name": "height", "type": "uint32_t", "default": 0},
++            {"name": "refresh milli hz", "type": "uint32_t", "default": 0}
++        ]
++    },
+     "surface source xlib window": {
+         "category": "structure",
+         "chained": "in",
+@@ -4111,6 +4122,7 @@
+             {"value": 15, "name": "compatibility mode limits"},
+             {"value": 16, "name": "texture binding view dimension"},
+             {"value": 17, "name": "surface source switch NWindow"},
++            {"value": 18, "name": "surface source PS5 display plane"},
+ 
+             {"value": 0, "name": "emscripten surface source canvas HTML selector", "tags": ["emscripten"]},
+ 
+diff --git a/src/dawn/dawn_wire.json b/src/dawn/dawn_wire.json
+index b533e31..0527768 100644
+--- a/src/dawn/dawn_wire.json
++++ b/src/dawn/dawn_wire.json
+@@ -245,7 +245,8 @@
+             "SurfaceSourceWaylandSurface",
+             "SurfaceSourceAndroidNativeWindow",
+             "SurfaceSourceXCBWindow",
+-            "SurfaceSourceSwitchNWindow"
++            "SurfaceSourceSwitchNWindow",
++            "SurfaceSourcePS5DisplayPlane"
+         ],
+         "client_side_commands": [
+             "AdapterCreateDevice",
+diff --git a/src/dawn/native/CMakeLists.txt b/src/dawn/native/CMakeLists.txt
+index f45b4fa..4db7b94 100644
+--- a/src/dawn/native/CMakeLists.txt
++++ b/src/dawn/native/CMakeLists.txt
+@@ -869,6 +869,11 @@ if (DAWN_ENABLE_VULKAN)
+             "vulkan/external_memory/MemoryServiceImplementationAHardwareBuffer.cpp"
+             "vulkan/external_semaphore/SemaphoreServiceImplementationFD.cpp"
+         )
++    elseif (PROSPERO)
++        # PS5 (the payload SDK's toolchain sets PROSPERO): no dma-buf or opaque-FD memory
++        # (MemoryService.cpp uses them on Linux desktop only); FD semaphores as on other POSIX
++        list(APPEND private_headers "vulkan/external_semaphore/SemaphoreServiceImplementationFD.h")
++        list(APPEND sources "vulkan/external_semaphore/SemaphoreServiceImplementationFD.cpp")
+     elseif (UNIX AND NOT APPLE)
+         list(APPEND private_headers
+             "vulkan/external_memory/MemoryServiceImplementationDmaBuf.h"
+diff --git a/src/dawn/native/Surface.cpp b/src/dawn/native/Surface.cpp
+index 8ebe310..5bcfa30 100644
+--- a/src/dawn/native/Surface.cpp
++++ b/src/dawn/native/Surface.cpp
+@@ -85,6 +85,9 @@ absl::FormatConvertResult<absl::FormatConversionCharSet::kString> AbslFormatConv
+         case Surface::Type::SwitchNWindow:
+             s->Append("SwitchNWindow");
+             break;
++        case Surface::Type::PS5DisplayPlane:
++            s->Append("PS5DisplayPlane");
++            break;
+         case Surface::Type::XlibWindow:
+             s->Append("XlibWindow");
+             break;
+@@ -119,7 +122,7 @@ ResultOrError<UnpackedPtr<SurfaceDescriptor>> ValidateSurfaceDescriptor(
+                   Branch<SurfaceSourceWindowsHWND>, Branch<SurfaceDescriptorFromWindowsCoreWindow>,
+                   Branch<SurfaceDescriptorFromWindowsUWPSwapChainPanel>,
+                   Branch<SurfaceDescriptorFromWindowsWinUISwapChainPanel>,
+-                  Branch<SurfaceSourceSwitchNWindow>,
++                  Branch<SurfaceSourceSwitchNWindow>, Branch<SurfaceSourcePS5DisplayPlane>,
+                   Branch<SurfaceSourceXlibWindow>, Branch<SurfaceSourceWaylandSurface>>()));
+     switch (type) {
+ #if DAWN_PLATFORM_IS(ANDROID)
+@@ -189,6 +192,15 @@ ResultOrError<UnpackedPtr<SurfaceDescriptor>> ValidateSurfaceDescriptor(
+             return descriptor;
+         }
+ #endif  // DAWN_PLATFORM_IS(SWITCH)
++#if DAWN_PLATFORM_IS(PS5)
++        case wgpu::SType::SurfaceSourcePS5DisplayPlane: {
++            auto* subDesc = descriptor.Get<SurfaceSourcePS5DisplayPlane>();
++            DAWN_ASSERT(subDesc != nullptr);
++            DAWN_INVALID_IF((subDesc->width == 0) != (subDesc->height == 0),
++                            "PS5 display mode: width and height are both set or both 0.");
++            return descriptor;
++        }
++#endif  // DAWN_PLATFORM_IS(PS5)
+ #if defined(DAWN_USE_WAYLAND)
+         case wgpu::SType::SurfaceSourceWaylandSurface: {
+             auto* subDesc = descriptor.Get<SurfaceSourceWaylandSurface>();
+@@ -316,7 +328,7 @@ Surface::Surface(InstanceBase* instance, const UnpackedPtr<SurfaceDescriptor>& d
+                 Branch<SurfaceSourceWindowsHWND>, Branch<SurfaceDescriptorFromWindowsCoreWindow>,
+                 Branch<SurfaceDescriptorFromWindowsUWPSwapChainPanel>,
+                 Branch<SurfaceDescriptorFromWindowsWinUISwapChainPanel>,
+-                Branch<SurfaceSourceSwitchNWindow>,
++                Branch<SurfaceSourceSwitchNWindow>, Branch<SurfaceSourcePS5DisplayPlane>,
+                 Branch<SurfaceSourceXlibWindow>, Branch<SurfaceSourceWaylandSurface>>()
+             .AcquireSuccess();
+     switch (type) {
+@@ -365,6 +377,12 @@ Surface::Surface(InstanceBase* instance, const UnpackedPtr<SurfaceDescriptor>& d
+             mSwitchNWindow = subDesc->window;
+             break;
+         }
++        case wgpu::SType::SurfaceSourcePS5DisplayPlane: {
++            auto* subDesc = descriptor.Get<SurfaceSourcePS5DisplayPlane>();
++            mType = Type::PS5DisplayPlane;
++            mPS5DisplayMode = {subDesc->width, subDesc->height, subDesc->refreshMilliHz};
++            break;
++        }
+         case wgpu::SType::SurfaceSourceWaylandSurface: {
+             auto* subDesc = descriptor.Get<SurfaceSourceWaylandSurface>();
+             mType = Type::WaylandSurface;
+@@ -477,6 +495,12 @@ void* Surface::GetSwitchNWindow() const {
+     return mSwitchNWindow;
+ }
+ 
++Surface::PS5DisplayMode Surface::GetPS5DisplayMode() const {
++    DAWN_CHECK(!IsError());
++    DAWN_CHECK(mType == Type::PS5DisplayPlane);
++    return mPS5DisplayMode;
++}
++
+ void* Surface::GetXDisplay() const {
+     DAWN_CHECK(!IsError());
+     DAWN_CHECK(mType == Type::XlibWindow);
+diff --git a/src/dawn/native/Surface.h b/src/dawn/native/Surface.h
+index 450411b..0773846 100644
+--- a/src/dawn/native/Surface.h
++++ b/src/dawn/native/Surface.h
+@@ -85,6 +85,7 @@ class Surface final : public ErrorMonad {
+         WindowsUWPSwapChainPanel,
+         WindowsWinUISwapChainPanel,
+         SwitchNWindow,
++        PS5DisplayPlane,
+         XlibWindow,
+     };
+     Type GetType() const;
+@@ -117,6 +118,14 @@ class Surface final : public ErrorMonad {
+     // Valid to call if the type is SwitchNWindow
+     void* GetSwitchNWindow() const;
+ 
++    // Valid to call if the type is PS5DisplayPlane: the display mode wanted (0 = any)
++    struct PS5DisplayMode {
++        uint32_t width = 0;
++        uint32_t height = 0;
++        uint32_t refreshMilliHz = 0;
++    };
++    PS5DisplayMode GetPS5DisplayMode() const;
++
+     // Valid to call if the type is WindowsXlib
+     void* GetXDisplay() const;
+     uint64_t GetXWindow() const;
+@@ -167,6 +176,9 @@ class Surface final : public ErrorMonad {
+     // NWindow
+     raw_ptr<void> mSwitchNWindow = nullptr;
+ 
++    // PS5 display plane
++    PS5DisplayMode mPS5DisplayMode;
++
+     // Wayland
+     raw_ptr<void> mWaylandDisplay = nullptr;
+     raw_ptr<void> mWaylandSurface = nullptr;
+diff --git a/src/dawn/native/vulkan/BackendVk.cpp b/src/dawn/native/vulkan/BackendVk.cpp
+index 064b572..9b8b0f7 100644
+--- a/src/dawn/native/vulkan/BackendVk.cpp
++++ b/src/dawn/native/vulkan/BackendVk.cpp
+@@ -69,7 +69,7 @@ constexpr char kVulkanLibName[] = "vulkan-1.dll";
+ constexpr char kVulkanLibName[] = "libvulkan.dylib";
+ #elif DAWN_PLATFORM_IS(FUCHSIA)
+ constexpr char kVulkanLibName[] = "libvulkan.so";
+-#elif DAWN_PLATFORM_IS(SWITCH)
++#elif DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+ constexpr char kVulkanLibName[] = "";
+ #else
+ #error "Unimplemented Vulkan backend platform"
+diff --git a/src/dawn/native/vulkan/SwapChainVk.cpp b/src/dawn/native/vulkan/SwapChainVk.cpp
+index 179453e..c4cb7c5 100644
+--- a/src/dawn/native/vulkan/SwapChainVk.cpp
++++ b/src/dawn/native/vulkan/SwapChainVk.cpp
+@@ -30,8 +30,10 @@
+ #include <algorithm>
+ #include <limits>
+ #include <utility>
++#include <vector>
+ 
+ #include "src/dawn/common/Compiler.h"
++#include "src/utils/log.h"
+ #include "src/dawn/common/Range.h"
+ #include "src/dawn/native/ChainUtils.h"
+ #include "src/dawn/native/Instance.h"
+@@ -687,6 +689,73 @@ ResultOrError<VkSurfaceKHR> CreateVulkanSurface(InstanceBase* instance,
+         }
+ #endif  // DAWN_PLATFORM_IS(SWITCH)
+ 
++#if DAWN_PLATFORM_IS(PS5)
++        case Surface::Type::PS5DisplayPlane: {
++            // The console's one display through VK_KHR_display, as PS5_VulkanTemplate and
++            // PS5 Longshot make it: plane 0, opaque, the mode asked for or else the first.
++            DAWN_INVALID_IF(!info.HasExt(InstanceExt::Display),
++                            "The Vulkan instance has no VK_KHR_display.");
++            VkPhysicalDevice vkPhysicalDevice = physicalDevice->GetVkPhysicalDevice();
++            uint32_t count = 1;
++            VkDisplayPropertiesKHR display{};
++            VkResult result = VkResult::WrapUnsafe(
++                fn.GetPhysicalDeviceDisplayPropertiesKHR(vkPhysicalDevice, &count, &display));
++            DAWN_INVALID_IF(count == 0 || (result != VK_SUCCESS && result != VK_INCOMPLETE),
++                            "No display (vkGetPhysicalDeviceDisplayPropertiesKHR: %d, %u).",
++                            int(result), count);
++            DAWN_TRY(CheckVkSuccess(fn.GetDisplayModePropertiesKHR(
++                                        vkPhysicalDevice, display.display, &count, nullptr),
++                                    "GetDisplayModePropertiesKHR"));
++            std::vector<VkDisplayModePropertiesKHR> modes(count);
++            DAWN_TRY(CheckVkSuccess(fn.GetDisplayModePropertiesKHR(
++                                        vkPhysicalDevice, display.display, &count, modes.data()),
++                                    "GetDisplayModePropertiesKHR"));
++            modes.resize(count);
++            DAWN_INVALID_IF(modes.empty(), "The display has no modes.");
++            const Surface::PS5DisplayMode want = surface->GetPS5DisplayMode();
++            size_t pick = modes.size();
++            for (size_t i = 0; i < modes.size(); i++) {
++                const VkDisplayModeParametersKHR& p = modes[i].parameters;
++                dawn::InfoLog() << "PS5 display mode " << p.visibleRegion.width << "x"
++                                << p.visibleRegion.height << " at " << p.refreshRate << " mHz";
++                bool sizeOk = want.width == 0 || (p.visibleRegion.width == want.width &&
++                                                  p.visibleRegion.height == want.height);
++                bool rateOk = want.refreshMilliHz == 0 ||
++                              (p.refreshRate + 100 >= want.refreshMilliHz &&
++                               p.refreshRate <= want.refreshMilliHz + 100);
++                if (pick == modes.size() && sizeOk && rateOk) {
++                    pick = i;
++                }
++            }
++            if (pick == modes.size()) {
++                dawn::WarningLog() << "PS5 display: no " << want.width << "x" << want.height
++                                   << " at " << want.refreshMilliHz
++                                   << " mHz mode; the first mode instead";
++                pick = 0;
++            }
++            const VkDisplayModeParametersKHR& chosen = modes[pick].parameters;
++            dawn::InfoLog() << "PS5 display: " << chosen.visibleRegion.width << "x"
++                            << chosen.visibleRegion.height << " at " << chosen.refreshRate
++                            << " mHz";
++
++            VkDisplaySurfaceCreateInfoKHR createInfo{};
++            createInfo.sType = VK_STRUCTURE_TYPE_DISPLAY_SURFACE_CREATE_INFO_KHR;
++            createInfo.displayMode = modes[pick].displayMode;
++            createInfo.planeIndex = 0;
++            createInfo.planeStackIndex = 0;
++            createInfo.transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
++            createInfo.globalAlpha = 1.0f;
++            createInfo.alphaMode = VK_DISPLAY_PLANE_ALPHA_OPAQUE_BIT_KHR;
++            createInfo.imageExtent = chosen.visibleRegion;
++
++            VkSurfaceKHR vkSurface = VK_NULL_HANDLE;
++            DAWN_TRY(CheckVkSuccess(
++                fn.CreateDisplayPlaneSurfaceKHR(vkInstance, &createInfo, nullptr, &*vkSurface),
++                "CreateDisplayPlaneSurfaceKHR"));
++            return vkSurface;
++        }
++#endif  // DAWN_PLATFORM_IS(PS5)
++
+ #if defined(DAWN_USE_WAYLAND)
+         case Surface::Type::WaylandSurface: {
+             if (info.HasExt(InstanceExt::WaylandSurface)) {
+diff --git a/src/dawn/native/vulkan/VulkanExtensions.cpp b/src/dawn/native/vulkan/VulkanExtensions.cpp
+index a327a83..a3496b7 100644
+--- a/src/dawn/native/vulkan/VulkanExtensions.cpp
++++ b/src/dawn/native/vulkan/VulkanExtensions.cpp
+@@ -50,6 +50,7 @@ static constexpr std::array<InstanceExtInfo, kInstanceExtCount> sInstanceExtInfo
+     {InstanceExt::XlibSurface, "VK_KHR_xlib_surface"},
+     {InstanceExt::AndroidSurface, "VK_KHR_android_surface"},
+     {InstanceExt::ViSurface, "VK_NN_vi_surface"},
++    {InstanceExt::Display, "VK_KHR_display"},
+ 
+     {InstanceExt::DebugUtils, "VK_EXT_debug_utils"},
+     {InstanceExt::ValidationFeatures, "VK_EXT_validation_features"},
+@@ -104,6 +105,7 @@ InstanceExtSet EnsureDependencies(const InstanceExtSet& advertisedExts) {
+             case InstanceExt::XcbSurface:
+             case InstanceExt::XlibSurface:
+             case InstanceExt::ViSurface:
++            case InstanceExt::Display:
+                 hasDependencies = HasDep(InstanceExt::Surface);
+                 break;
+ 
+diff --git a/src/dawn/native/vulkan/VulkanExtensions.h b/src/dawn/native/vulkan/VulkanExtensions.h
+index 66d3041..a04f41d 100644
+--- a/src/dawn/native/vulkan/VulkanExtensions.h
++++ b/src/dawn/native/vulkan/VulkanExtensions.h
+@@ -48,6 +48,7 @@ enum class InstanceExt : uint32_t {
+     XlibSurface,
+     AndroidSurface,
+     ViSurface,
++    Display,
+ 
+     // Others
+     DebugUtils,
+diff --git a/src/dawn/native/vulkan/VulkanFunctions.cpp b/src/dawn/native/vulkan/VulkanFunctions.cpp
+index 1dba519..eeed535 100644
+--- a/src/dawn/native/vulkan/VulkanFunctions.cpp
++++ b/src/dawn/native/vulkan/VulkanFunctions.cpp
+@@ -35,7 +35,7 @@
+ 
+ namespace dawn::native::vulkan {
+ 
+-#if DAWN_PLATFORM_IS(SWITCH)
++#if DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+ extern "C" {
+ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance instance, const char* pName);
+ }
+@@ -95,7 +95,7 @@ F AsVkFn(void(VKAPI_PTR* addr)()) {
+     } while (0)
+ 
+ MaybeError VulkanFunctions::LoadGlobalProcs(const DynamicLib& vulkanLib) {
+-#if DAWN_PLATFORM_IS(SWITCH)
++#if DAWN_PLATFORM_IS(SWITCH) || DAWN_PLATFORM_IS(PS5)
+     (void)vulkanLib;
+     GetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+         vk_icdGetInstanceProcAddr(VK_NULL_HANDLE, "vkGetInstanceProcAddr"));
+@@ -239,6 +239,12 @@ MaybeError VulkanFunctions::LoadInstanceProcs(VkInstance instance,
+     }
+ #endif  // defined(VK_USE_PLATFORM_VI_NN)
+ 
++    if (globalInfo.HasExt(InstanceExt::Display)) {
++        GET_INSTANCE_PROC(GetPhysicalDeviceDisplayPropertiesKHR);
++        GET_INSTANCE_PROC(GetDisplayModePropertiesKHR);
++        GET_INSTANCE_PROC(CreateDisplayPlaneSurfaceKHR);
++    }
++
+     // Some device extensions expose instance procs to query information from the vkPhysicalDevice.
+     // Always try loading them as we don't know yet what extensions are available on the device.
+     // The more proper solution to load them only if the extension is available would require
+diff --git a/src/dawn/native/vulkan/VulkanFunctions.h b/src/dawn/native/vulkan/VulkanFunctions.h
+index e61a0ba..e2530a8 100644
+--- a/src/dawn/native/vulkan/VulkanFunctions.h
++++ b/src/dawn/native/vulkan/VulkanFunctions.h
+@@ -204,6 +204,12 @@ struct VulkanFunctions {
+     VkFn<PFN_vkCreateViSurfaceNN> CreateViSurfaceNN = nullptr;
+ #endif  // defined(VK_USE_PLATFORM_VI_NN)
+ 
++    // VK_KHR_display
++    VkFn<PFN_vkGetPhysicalDeviceDisplayPropertiesKHR> GetPhysicalDeviceDisplayPropertiesKHR =
++        nullptr;
++    VkFn<PFN_vkGetDisplayModePropertiesKHR> GetDisplayModePropertiesKHR = nullptr;
++    VkFn<PFN_vkCreateDisplayPlaneSurfaceKHR> CreateDisplayPlaneSurfaceKHR = nullptr;
++
+     // ---------- Instance procs for device extensions
+ 
+     // VK_KHR_cooperative_matrix
+diff --git a/src/utils/platform.h b/src/utils/platform.h
+index 9eee1aa..b1fe924 100644
+--- a/src/utils/platform.h
++++ b/src/utils/platform.h
+@@ -99,6 +99,11 @@
+ #elif defined(__SWITCH__)
+ #define DAWN_PLATFORM_IS_SWITCH 1
+ 
++#elif defined(__PROSPERO__)
++// PS5 (x86_64-sie-ps5): POSIX, the Vulkan driver (RADV) linked statically
++#define DAWN_PLATFORM_IS_PS5 1
++#define DAWN_PLATFORM_IS_POSIX 1
++
+ #else
+ #error "Unsupported platform."
+ #endif
+@@ -248,6 +253,9 @@ static_assert(sizeof(sizeof(char)) == 4, "Expect sizeof(size_t) == 4");
+ #if !defined(DAWN_PLATFORM_IS_SWITCH)
+ #define DAWN_PLATFORM_IS_SWITCH 0
+ #endif
++#if !defined(DAWN_PLATFORM_IS_PS5)
++#define DAWN_PLATFORM_IS_PS5 0
++#endif
+ 
+ #if !defined(DAWN_PLATFORM_IS_X86)
+ #define DAWN_PLATFORM_IS_X86 0
