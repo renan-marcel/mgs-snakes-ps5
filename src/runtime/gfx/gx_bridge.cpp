@@ -2046,6 +2046,12 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
     cfg.surface.height = 1080;
     cfg.surface.scale = 1.0f;
     cfg.surface.ps5.refreshMilliHz = 59940;
+    // SDL3 reads hints from its own copy of the environment (environ), which is empty on the console: the
+    // dummy audio driver (its mix goes to sceAudioOut, ps5/game/ps5_audio.cpp) is named here
+    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+    SDL_SetHint(SDL_HINT_AUDIO_FREQUENCY, "48000");
+    SDL_SetHint(SDL_HINT_AUDIO_CHANNELS, "2");
+    SDL_SetHint(SDL_HINT_AUDIO_FORMAT, "F32");
 #endif
     cfg.msaa = settings::get().msaa >= 4 ? 4 : 1;  // (WebGPU: 1 or 4 samples)
     cfg.vsync = false;  // the game paces itself on the emulated retrace

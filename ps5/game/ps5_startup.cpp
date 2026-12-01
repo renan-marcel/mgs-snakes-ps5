@@ -94,11 +94,7 @@ void startup(int& argc, char**& argv) {
     setenv("R2_LOG_DIR", (folder + "logs").c_str(), 0);
     setenv("R2_PS5_LOG", logfile_path(), 1);  // (main.cpp: the session log is this launch log)
     setenv("R2_LAUNCHER", "0", 0);
-    // SDL's audio: its dummy driver mixes in real time; ps5_audio.cpp takes the mix to sceAudioOut
-    setenv("SDL_AUDIO_DRIVER", "dummy", 0);
-    setenv("SDL_AUDIO_FREQUENCY", "48000", 0);
-    setenv("SDL_AUDIO_CHANNELS", "2", 0);
-    setenv("SDL_AUDIO_FORMAT", "F32", 0);
+    // (SDL's audio hints: gfx/gx_bridge.cpp sets them with SDL_SetHint; SDL does not see this environment)
     bool haveDisc = false;
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--disc")) haveDisc = true;
