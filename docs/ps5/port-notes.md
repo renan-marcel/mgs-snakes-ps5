@@ -225,3 +225,14 @@ pointer wraps around, and the console's libc memchr then finds nothing (dependin
 "heisenbug", the temporary line moved data and hid it). The length came back as SIZE_MAX and PushDebugGroup's copy
 aborted in memmove. Fix: `patches/dawn/0002-strlen-for-wgpu-strlen.patch` (strlen for `WGPU_STRLEN`); the temporary
 line in `Commands.cpp` is gone (the file is pristine again). r2vk never had it (`str()` uses strlen for `WGPU_STRLEN`).
+
+### r2vk: the game draws (M1c, 2026-12-02)
+
+The owner played the scene list on r2vk (title, intro, Dock, codec, item/weapon menus, radar, first person, pause,
+the port's menu over the game) and reported every scene right. Logs of the session (10 starts, 05:11-07:46): no
+`r2vk: unimplemented`, no `r2vk: error`; the only FATAL lines were Dawn's WGPU_STRLEN abort (fixed, above).
+In play without MSAA: 30.0 fps (899-900 frames per 30 s, the game's own rate), game thread 19-37 % busy, direct memory
+level (10168 MiB free from 60 s to 300 s). With 4x MSAA (07:46 session): game thread 80-87 % busy at 6600-6900
+draws/frame and retraces 523-593 per 10 s (frames lost): to compare with Dawn at 4x MSAA in Task 9.
+Not in the logs: the 10 internal-resolution changes (resolution stayed "Window size") and the 10 menu opens (2-3 per
+session); moved into the Task 9 session.
