@@ -81,7 +81,17 @@ private:
 };
 
 std::recursive_mutex& bigLock();
-using Lock = std::lock_guard<std::recursive_mutex>;
+// The big lock held for a scope; its wait timed for the profile when R2_VK_PROFILE=1 (r2vk/profile.h)
+class Lock {
+public:
+    explicit Lock(std::recursive_mutex& m);
+    ~Lock() { m_.unlock(); }
+    Lock(const Lock&) = delete;
+    Lock& operator=(const Lock&) = delete;
+
+private:
+    std::recursive_mutex& m_;
+};
 
 std::string str(WGPUStringView view);
 WGPUStringView view(const char* text);  // (a static string)
@@ -177,6 +187,7 @@ struct WGPUDeviceImpl : r2vk::RefCounted {
 
 struct WGPUBufferImpl : r2vk::RefCounted {
     WGPUDeviceImpl* device = nullptr;
+    std::atomic<uint64_t> usedAsVertex{0}, usedAsIndex{0};  // (RenderPassCmd::id: its uses gathered once per pass)
     VkBuffer buffer = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     uint64_t size = 0;
@@ -246,10 +257,17 @@ struct WGPUSurfaceImpl : r2vk::RefCounted {
     WGPUTextureFormat format = WGPUTextureFormat_Undefined;
     WGPUPresentMode presentMode = WGPUPresentMode_Fifo;
     double lineMs = 1000.0 / 60.0;  // the display mode's refresh period
+    uint32_t milliHz = 0;            // the display mode's rate
+    WGPUTextureUsage usage = 0;      // configured with
+    VkImageUsageFlags swapchainUsage = 0;
+    VkExtent2D swapchainExtent{0, 0};
     // The display thread (display.h; null: the game presents swapchain images itself). Stopped before the big lock
     // is taken where possible (Configure, Unconfigure): its thread polls for the lock and sees the stop.
     std::unique_ptr<r2vk::Display> display;
     void unconfigure();
+    void dropSwapchain();
+    bool makeSwapchain();
+    bool changeRate(int hz);  // (surface.cpp; the display thread's, under the big lock)
     ~WGPUSurfaceImpl() override;
 };
 
@@ -281,6 +299,7 @@ struct WGPUPipelineLayoutImpl : r2vk::RefCounted {
 
 struct WGPUBindGroupImpl : r2vk::RefCounted {
     WGPUDeviceImpl* device = nullptr;
+    std::atomic<uint64_t> usedByPass{0};  // (RenderPassCmd::id: its uses gathered once per pass)
     r2vk::Ref<WGPUBindGroupLayoutImpl> layout;
     VkDescriptorSet set = VK_NULL_HANDLE;
     size_t pool = SIZE_MAX;
@@ -345,9 +364,11 @@ struct PassState {
     VkPipelineBindPoint point = VK_PIPELINE_BIND_POINT_GRAPHICS;
     WGPUPipelineLayoutImpl* layout = nullptr;
     bool pipelineOk = false;
+    static constexpr uint32_t kMaxOffsets = 16;  // (WebGPU: 8 dynamic uniform + 4 dynamic storage buffers at most)
     struct Group {
         WGPUBindGroupImpl* group = nullptr;
-        std::vector<uint32_t> offsets;
+        uint32_t offsets[kMaxOffsets];
+        uint32_t offsetCount = 0;
         bool dirty = false;
     };
     Group groups[4];
@@ -358,19 +379,53 @@ struct PassState {
     void flush(VkCommandBuffer cb);  // before a draw or dispatch
 };
 
+// A render pass command, plain data (no allocation per command: a pass records thousands of draws). The objects are
+// held by the command encoder's keep list; dynamic offsets and immediates bytes are in RenderPassCmd::extra.
+struct RenderCmd {
+    enum class Op : uint8_t {
+        Pipeline,      // object: the pipeline
+        BindGroup,     // object: the group; u[0] index, u[1] where its n offsets start in extra
+        VertexBuffer,  // object: the buffer; u[0] slot; q[1] offset
+        IndexBuffer,   // object: the buffer; u[0] VkIndexType; q[1] offset
+        Viewport,      // f[0..5] x, y, width, height, min, max depth
+        Scissor,       // u[0..3] x, y, width, height
+        Blend,         // f[0..3]
+        StencilRef,    // u[0]
+        Immediates,    // u[0] offset, u[1] where its n bytes start in extra (as words)
+        Draw,          // u[0..3] vertices, instances, first vertex, first instance
+        DrawIndexed,   // u[0..4] indices, instances, first index, base vertex (as int), first instance
+    };
+    Op op;
+    uint32_t n = 0;
+    void* object = nullptr;
+    union {
+        uint32_t u[6];
+        float f[6];
+        uint64_t q[3];
+    };
+};
+
 struct RenderPassCmd {
     std::vector<ColorTarget> colors;
     std::optional<DepthTarget> depth;
-    std::vector<PassCmd> cmds;
+    std::vector<RenderCmd> cmds;
+    std::vector<uint32_t> extra;
     PassState state;
+    uint64_t id = 0;  // (the uses below are gathered once per pass: an object remembers the last pass that used it)
     // Uses inside the pass (textures sampled, buffers read): barriers before the pass begins
-    std::vector<std::function<void(std::vector<VkImageMemoryBarrier2>&, std::vector<VkBufferMemoryBarrier2>&)>> uses;
+    std::vector<WGPUBindGroupImpl*> groupUses;
+    struct BufferUse {
+        WGPUBufferImpl* buffer;
+        Use use;
+    };
+    std::vector<BufferUse> bufferUses;
 };
 
 // A command outside passes: records itself (with its barriers) into the submission's command buffer
 using EncoderCmd = std::function<void(VkCommandBuffer)>;
 
 void recordRenderPass(VkCommandBuffer cb, RenderPassCmd& pass);
+void replayRenderCmds(VkCommandBuffer cb, RenderPassCmd& pass);  // (pass.cpp)
 void barriers(VkCommandBuffer cb, const std::vector<VkImageMemoryBarrier2>& images,
               const std::vector<VkBufferMemoryBarrier2>& buffers);
 

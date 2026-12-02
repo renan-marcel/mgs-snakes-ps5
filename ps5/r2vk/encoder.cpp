@@ -36,7 +36,10 @@ namespace r2vk {
 void recordRenderPass(VkCommandBuffer cb, RenderPassCmd& pass) {
     std::vector<VkImageMemoryBarrier2> images;
     std::vector<VkBufferMemoryBarrier2> buffers;
-    for (auto& use : pass.uses) use(images, buffers);  // (sampled textures, buffers read: before the targets)
+    for (WGPUBindGroupImpl* g : pass.groupUses) g->use(images, buffers);  // (sampled textures, buffers read: before
+    for (const RenderPassCmd::BufferUse& b : pass.bufferUses) {            //  the targets)
+        b.buffer->track.use(b.buffer->buffer, b.use, buffers);
+    }
     for (auto& c : pass.colors) {
         trackView(c.view.get(), Use::Color, images);
         if (c.resolve) trackView(c.resolve.get(), Use::Color, images);
@@ -111,7 +114,7 @@ void recordRenderPass(VkCommandBuffer cb, RenderPassCmd& pass) {
     const float zero[4] = {0, 0, 0, 0};
     vk::CmdSetBlendConstants(cb, zero);
     vk::CmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
-    for (auto& cmd : pass.cmds) cmd(cb);
+    replayRenderCmds(cb, pass);
     vk::CmdEndRendering(cb);
 }
 
@@ -125,7 +128,9 @@ WGPUCommandEncoder wgpuDeviceCreateCommandEncoder(WGPUDevice device, const WGPUC
 
 WGPURenderPassEncoder wgpuCommandEncoderBeginRenderPass(WGPUCommandEncoder encoder,
                                                         const WGPURenderPassDescriptor* descriptor) {
+    static std::atomic<uint64_t> passes{0};
     auto pass = std::make_shared<RenderPassCmd>();
+    pass->id = ++passes;
     for (size_t i = 0; i < descriptor->colorAttachmentCount; i++) {
         const WGPURenderPassColorAttachment& c = descriptor->colorAttachments[i];
         if (!c.view) continue;

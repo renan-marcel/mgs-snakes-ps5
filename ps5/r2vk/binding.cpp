@@ -280,8 +280,7 @@ void PassState::flush(VkCommandBuffer cb) {
     for (uint32_t i = 0; i < count; i++) {
         Group& g = groups[i];
         if (!g.dirty || !g.group || !g.group->set) continue;
-        vk::CmdBindDescriptorSets(cb, point, layout->layout, i, 1, &g.group->set, uint32_t(g.offsets.size()),
-                                  g.offsets.data());
+        vk::CmdBindDescriptorSets(cb, point, layout->layout, i, 1, &g.group->set, g.offsetCount, g.offsets);
         g.dirty = false;
     }
     if (immediatesDirty && immediateEnd && layout->immediateSize) {

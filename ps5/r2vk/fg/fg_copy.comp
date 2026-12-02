@@ -1,0 +1,12 @@
+#version 450
+// r2vk frame generation (framegen.cpp): the game's frame, sampled in whatever colour format it has, written to the
+// frame image the other passes read (rgba8), as the game will draw over its own frame next.
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D gameFrame;
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D frame;
+
+void main() {
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(frame)))) return;
+    imageStore(frame, p, vec4(texelFetch(gameFrame, p, 0).rgb, 1.0));
+}

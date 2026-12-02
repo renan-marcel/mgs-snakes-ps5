@@ -1,5 +1,6 @@
 // r2vk: what the objects share (objects.h): references, the big lock, submissions retiring, futures.
 #include "objects.h"
+#include "r2vk/profile.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -8,6 +9,16 @@
 #include "core.h"
 
 namespace r2vk {
+
+Lock::Lock(std::recursive_mutex& m) : m_(m) {
+    if (!prof::on() || m.try_lock()) {
+        if (!prof::on()) m.lock();
+        return;
+    }
+    const uint64_t start = prof::nowNs();  // (contended: timed)
+    m.lock();
+    prof::lockWait(prof::nowNs() - start);
+}
 
 std::recursive_mutex& bigLock() {
     static std::recursive_mutex lock;

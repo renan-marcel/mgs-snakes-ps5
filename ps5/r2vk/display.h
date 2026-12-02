@@ -2,11 +2,13 @@
 //
 // With it, the surface hands the game an offscreen frame from a ring of 3 (GetCurrentTexture) and Present queues it;
 // the thread takes the newest queued frame, acquires a swapchain image, copies the frame into it and presents it.
-// The game is held back while a frame is still queued (as FIFO present held it). Frames are shown as they come for
-// now; Task 3 makes frames between them, shown at presentTimes.
+// The game is held back while a frame is still queued (as FIFO present held it). With frame generation on (framegen.h)
+// the frames made between the last game frame and this one are shown first, then this one, at presentTimes.
 #pragma once
 
 #include <condition_variable>
+#include <functional>
+#include <memory>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -16,6 +18,8 @@
 struct WGPUSurfaceImpl;
 struct WGPUTextureImpl;
 struct WGPUSurfaceTexture;
+struct R2vkPresentOptions;
+typedef struct VkCommandBuffer_T* VkCommandBuffer;
 
 namespace r2vk {
 
@@ -25,6 +29,8 @@ namespace r2vk {
 std::vector<double> presentTimes(double arrival, double interval, int shown, double vsync, double lastShown);
 
 void setPresentReport(const std::string& report);  // (control.cpp: r2vkPresentReport)
+void setDisplayRates(const std::vector<int>& rates);  // (control.cpp: r2vkDisplayRates; surface.cpp sets them)
+class FrameGen;
 
 class Display {
 public:
@@ -46,6 +52,10 @@ private:
     };
     void run();
     bool lockBig();  // the big lock, polled so a stop is seen; false: stopping
+    bool applyRate(const R2vkPresentOptions& options);  // (the display mode's rate; false: stopping)
+    // One frame on screen: a swapchain image acquired, `record` fills it (big lock held), submitted and presented
+    // at `at` (ms, steady clock; 0: now) when pacing. False: stopping.
+    bool show(const std::function<void(VkCommandBuffer, WGPUTextureImpl*)>& record, double at, bool pace);
 
     WGPUSurfaceImpl* surface_;
     std::vector<Frame> frames_;
@@ -55,8 +65,11 @@ private:
     int queued_ = -1, game_ = -1;
     bool stop_ = false;
     std::thread thread_;
+    std::unique_ptr<FrameGen> fg_;  // (the thread's; made on first use, under the big lock)
+    double lastArrival_ = 0, interval_ = 0, lastShown_ = 0;
+    int failedHz_ = 0;  // a display rate that could not be set
     // stats for the 5 s report (the thread's own)
-    uint64_t shown_ = 0, late_ = 0, dropped_ = 0;
+    uint64_t shown_ = 0, made_ = 0, skipped_ = 0, late_ = 0, dropped_ = 0;  // skipped: a newer one came
     double stepSum_ = 0, lastPresent_ = 0, reportAt_ = 0;
 };
 

@@ -1,0 +1,56 @@
+#version 450
+// r2vk frame generation: one motion vector per 16x16 pixel block (4x4 luma texels), found by trying every offset up to
+// RADIUS luma texels and keeping the one whose 6x6 window (the block and a texel around it) differs least, in mean
+// absolute brightness. A longer vector costs a little more, and no motion wins near-ties: flat areas match anywhere,
+// and a vector picked there at random makes them crawl. The vector is in pixels, from the last frame to the new one;
+// the match error goes to .z and into the totals the scene-cut test reads.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(constant_id = 0) const int RADIUS = 8;
+layout(set = 0, binding = 0) uniform sampler2D lumaLast;
+layout(set = 0, binding = 1) uniform sampler2D lumaNew;
+layout(set = 0, binding = 2, rgba16f) uniform writeonly image2D vectors;
+layout(std430, set = 0, binding = 3) buffer Totals {
+    uint errorSum;  // match error x 4096, summed over blocks
+    uint blocks;
+};
+
+const int W = 6;
+
+void main() {
+    const ivec2 b = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(b, imageSize(vectors)))) return;
+    const ivec2 top = textureSize(lumaLast, 0) - 1;
+    const ivec2 origin = b * 4 - 1;
+    float window[W * W];
+    for (int y = 0; y < W; y++)
+        for (int x = 0; x < W; x++)
+            window[y * W + x] = texelFetch(lumaLast, clamp(origin + ivec2(x, y), ivec2(0), top), 0).r;
+
+    float bestCost = 1e30, bestError = 1.0;
+    ivec2 best = ivec2(0);
+    float stillError = 0.0;
+    for (int dy = -RADIUS; dy <= RADIUS; dy++) {
+        for (int dx = -RADIUS; dx <= RADIUS; dx++) {
+            float sum = 0.0;
+            for (int y = 0; y < W; y++)
+                for (int x = 0; x < W; x++)
+                    sum += abs(window[y * W + x] -
+                               texelFetch(lumaNew, clamp(origin + ivec2(x + dx, y + dy), ivec2(0), top), 0).r);
+            const float error = sum / float(W * W);
+            if (dx == 0 && dy == 0) stillError = error;
+            const float cost = error + 0.0015 * float(abs(dx) + abs(dy));
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestError = error;
+                best = ivec2(dx, dy);
+            }
+        }
+    }
+    if (stillError <= bestError + 0.004) {  // (no motion, unless motion clearly explains the block better)
+        best = ivec2(0);
+        bestError = stillError;
+    }
+    imageStore(vectors, b, vec4(vec2(best * 4), bestError, 1.0));
+    atomicAdd(errorSum, uint(bestError * 4096.0));
+    atomicAdd(blocks, 1u);
+}

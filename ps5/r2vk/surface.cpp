@@ -10,6 +10,7 @@
 
 #include "core.h"
 #include "display.h"
+#include "r2vk/control.h"
 #include "objects.h"
 
 using namespace r2vk;
@@ -48,10 +49,152 @@ WGPUPresentMode webgpuPresentMode(VkPresentModeKHR mode) {
     }
 }
 
+std::vector<VkDisplayModePropertiesKHR> displayModes(VkPhysicalDevice physical, VkDisplayKHR* displayOut) {
+    uint32_t count = 1;
+    VkDisplayPropertiesKHR display{};
+    VkResult r = vk::GetPhysicalDeviceDisplayPropertiesKHR(physical, &count, &display);
+    if (count == 0 || (r != VK_SUCCESS && r != VK_INCOMPLETE)) {
+        log("surface: no display (vkGetPhysicalDeviceDisplayPropertiesKHR %d, %u)", int(r), count);
+        return {};
+    }
+    if (displayOut) *displayOut = display.display;
+    vk::GetDisplayModePropertiesKHR(physical, display.display, &count, nullptr);
+    std::vector<VkDisplayModePropertiesKHR> modes(count);
+    vk::GetDisplayModePropertiesKHR(physical, display.display, &count, modes.data());
+    modes.resize(count);
+    return modes;
+}
+
+// Plane 0, opaque, in `mode`
+VkSurfaceKHR planeSurface(WGPUInstanceImpl* instance, const VkDisplayModePropertiesKHR& mode) {
+    VkDisplaySurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_DISPLAY_SURFACE_CREATE_INFO_KHR};
+    info.displayMode = mode.displayMode;
+    info.planeIndex = 0;
+    info.planeStackIndex = 0;
+    info.transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    info.globalAlpha = 1.0f;
+    info.alphaMode = VK_DISPLAY_PLANE_ALPHA_OPAQUE_BIT_KHR;
+    info.imageExtent = mode.parameters.visibleRegion;
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    if (const VkResult r = vk::CreateDisplayPlaneSurfaceKHR(instance->instance, &info, nullptr, &surface); r != VK_SUCCESS) {
+        log("surface: vkCreateDisplayPlaneSurfaceKHR %d", int(r));
+        return VK_NULL_HANDLE;
+    }
+    return surface;
+}
+
 }  // namespace
+
+// The swapchain, its images and semaphores, for device, format, usage and presentMode (under the big lock)
+bool WGPUSurfaceImpl::makeSwapchain() {
+    VkSurfaceCapabilitiesKHR caps{};
+    vk::GetPhysicalDeviceSurfaceCapabilitiesKHR(device->instance->physical, surface, &caps);
+    VkExtent2D extent = caps.currentExtent;
+    if (extent.width == UINT32_MAX) extent = {width, height};
+    uint32_t count = std::max(caps.minImageCount, 3u);
+    if (caps.maxImageCount) count = std::min(count, caps.maxImageCount);
+    VkBool32 supported = VK_FALSE;
+    vk::GetPhysicalDeviceSurfaceSupportKHR(device->instance->physical, device->family, surface, &supported);
+    if (!supported) log("surface: queue family %u cannot present to the display plane", device->family);
+
+    VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+    info.surface = surface;
+    info.minImageCount = count;
+    info.imageFormat = surfaceFormat(format);
+    info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    info.imageExtent = extent;
+    info.imageArrayLayers = 1;
+    info.imageUsage =
+        (imageUsage(usage, format) | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) &
+        caps.supportedUsageFlags;
+    info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    info.presentMode = ::presentMode(presentMode);
+    info.clipped = VK_TRUE;
+    VkResult r = vk::CreateSwapchainKHR(device->device, &info, nullptr, &swapchain);
+    if (r != VK_SUCCESS) {
+        swapchain = VK_NULL_HANDLE;
+        error(device, WGPUErrorType_Internal, "vkCreateSwapchainKHR %d (%ux%u, format %d)", int(r), extent.width,
+              extent.height, int(info.imageFormat));
+        return false;
+    }
+    swapchainUsage = info.imageUsage;
+    swapchainExtent = extent;
+    count = 0;
+    vk::GetSwapchainImagesKHR(device->device, swapchain, &count, nullptr);
+    std::vector<VkImage> vi(count);
+    vk::GetSwapchainImagesKHR(device->device, swapchain, &count, vi.data());
+    const VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    for (VkImage image : vi) {
+        auto* t = new WGPUTextureImpl;
+        t->device = device;
+        t->image = image;
+        t->format = format;
+        t->usage = usage | WGPUTextureUsage_RenderAttachment;
+        t->width = extent.width;
+        t->height = extent.height;
+        images.push_back(Ref<WGPUTextureImpl>::adopt(t));
+        VkSemaphore s;
+        vk::CreateSemaphore(device->device, &semaphore, nullptr, &s);
+        rendered.push_back(s);
+    }
+    for (uint32_t i = 0; i <= count; i++) {
+        VkSemaphore s;
+        vk::CreateSemaphore(device->device, &semaphore, nullptr, &s);
+        acquires.push_back({s, 0});
+    }
+    nextAcquire = 0;
+    log("surface: configured %ux%u, %u images, format %d, present mode %d", extent.width, extent.height, count,
+        int(info.imageFormat), int(info.presentMode));
+    return true;
+}
+
+// The display mode at `hz` (whole Hz, same size): a new plane surface and swapchain; the old rate back if that fails.
+// Under the big lock, from the display thread (the game never sees the swapchain then: it draws into the ring).
+bool WGPUSurfaceImpl::changeRate(int hz) {
+    auto wholeHz = [](uint32_t milli) { return int((milli + 500) / 1000); };
+    if (!device || !swapchain || hz == wholeHz(milliHz)) return false;
+    const std::vector<VkDisplayModePropertiesKHR> modes = displayModes(instance->physical, nullptr);
+    auto find = [&](int rate) -> const VkDisplayModePropertiesKHR* {
+        for (const auto& m : modes) {
+            if (m.parameters.visibleRegion.width == width && m.parameters.visibleRegion.height == height &&
+                wholeHz(m.parameters.refreshRate) == rate) {
+                return &m;
+            }
+        }
+        return nullptr;
+    };
+    const VkDisplayModePropertiesKHR* want = find(hz);
+    const VkDisplayModePropertiesKHR* old = find(wholeHz(milliHz));
+    if (!want || !old) {
+        log("surface: no %ux%u at %d Hz mode", width, height, hz);
+        return false;
+    }
+    auto open = [&](const VkDisplayModePropertiesKHR& m) {
+        dropSwapchain();
+        if (surface) vk::DestroySurfaceKHR(instance->instance, surface, nullptr);
+        surface = planeSurface(instance, m);
+        if (!surface || !makeSwapchain()) return false;
+        milliHz = m.parameters.refreshRate;
+        lineMs = 1e6 / double(milliHz);
+        return true;
+    };
+    if (open(*want)) {
+        log("surface: display mode now %ux%u at %u mHz", width, height, milliHz);
+        return true;
+    }
+    log("surface: the %d Hz mode failed; %u mHz again", hz, milliHz);
+    if (!open(*old)) log("surface: the %u mHz mode failed too: no display", milliHz);
+    return false;
+}
 
 void WGPUSurfaceImpl::unconfigure() {
     display.reset();
+    dropSwapchain();
+}
+
+void WGPUSurfaceImpl::dropSwapchain() {
     if (!swapchain) return;
     vk::DeviceWaitIdle(device->device);
     retire(device);
@@ -84,18 +227,11 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, const WGPUSurfaceDe
         log("surface: only the PS5 display plane (SurfaceSourcePS5DisplayPlane) is offered");
         return nullptr;
     }
-    VkPhysicalDevice physical = instance->physical;
-    uint32_t count = 1;
-    VkDisplayPropertiesKHR display{};
-    VkResult r = vk::GetPhysicalDeviceDisplayPropertiesKHR(physical, &count, &display);
-    if (count == 0 || (r != VK_SUCCESS && r != VK_INCOMPLETE)) {
-        log("surface: no display (vkGetPhysicalDeviceDisplayPropertiesKHR %d, %u)", int(r), count);
-        return nullptr;
+    const std::vector<VkDisplayModePropertiesKHR> modes = displayModes(instance->physical, nullptr);
+    for (const auto& m : modes) {
+        log("surface: display mode %ux%u at %u mHz", m.parameters.visibleRegion.width,
+            m.parameters.visibleRegion.height, m.parameters.refreshRate);
     }
-    vk::GetDisplayModePropertiesKHR(physical, display.display, &count, nullptr);
-    std::vector<VkDisplayModePropertiesKHR> modes(count);
-    vk::GetDisplayModePropertiesKHR(physical, display.display, &count, modes.data());
-    modes.resize(count);
     if (modes.empty()) {
         log("surface: the display has no modes");
         return nullptr;
@@ -115,25 +251,27 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, const WGPUSurfaceDe
         pick = 0;
     }
     const VkDisplayModeParametersKHR& chosen = modes[pick].parameters;
-    VkDisplaySurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_DISPLAY_SURFACE_CREATE_INFO_KHR};
-    info.displayMode = modes[pick].displayMode;
-    info.planeIndex = 0;
-    info.planeStackIndex = 0;
-    info.transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-    info.globalAlpha = 1.0f;
-    info.alphaMode = VK_DISPLAY_PLANE_ALPHA_OPAQUE_BIT_KHR;
-    info.imageExtent = chosen.visibleRegion;
     auto* surface = new WGPUSurfaceImpl;
     surface->instance = instance;
     surface->width = chosen.visibleRegion.width;
     surface->height = chosen.visibleRegion.height;
+    surface->milliHz = chosen.refreshRate;
     if (chosen.refreshRate) surface->lineMs = 1e6 / double(chosen.refreshRate);
-    if ((r = vk::CreateDisplayPlaneSurfaceKHR(instance->instance, &info, nullptr, &surface->surface)) != VK_SUCCESS) {
-        log("surface: vkCreateDisplayPlaneSurfaceKHR %d", int(r));
-        surface->surface = VK_NULL_HANDLE;
+    surface->surface = planeSurface(instance, modes[pick]);
+    if (!surface->surface) {
         release(surface);
         return nullptr;
     }
+    std::vector<int> rates;  // (the menu's output rates: whole Hz at this size)
+    for (const auto& m : modes) {
+        const int hz = int((m.parameters.refreshRate + 500) / 1000);
+        if (m.parameters.visibleRegion.width == surface->width && m.parameters.visibleRegion.height == surface->height &&
+            hz > 0 && std::find(rates.begin(), rates.end(), hz) == rates.end()) {
+            rates.push_back(hz);
+        }
+    }
+    std::sort(rates.begin(), rates.end());
+    setDisplayRates(rates);
     log("surface: display plane %ux%u at %u mHz (%zu modes)", surface->width, surface->height, chosen.refreshRate,
         modes.size());
     return surface;
@@ -193,70 +331,16 @@ void wgpuSurfaceConfigure(WGPUSurface surface, const WGPUSurfaceConfiguration* c
     WGPUDeviceImpl* device = config->device;
     surface->unconfigure();
     surface->device = device;
-    VkSurfaceCapabilitiesKHR caps{};
-    vk::GetPhysicalDeviceSurfaceCapabilitiesKHR(device->instance->physical, surface->surface, &caps);
-    VkExtent2D extent = caps.currentExtent;
-    if (extent.width == UINT32_MAX) extent = {config->width, config->height};
-    uint32_t images = std::max(caps.minImageCount, 3u);
-    if (caps.maxImageCount) images = std::min(images, caps.maxImageCount);
-    VkBool32 supported = VK_FALSE;
-    vk::GetPhysicalDeviceSurfaceSupportKHR(device->instance->physical, device->family, surface->surface, &supported);
-    if (!supported) log("surface: queue family %u cannot present to the display plane", device->family);
-
-    VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
-    info.surface = surface->surface;
-    info.minImageCount = images;
-    info.imageFormat = surfaceFormat(config->format);
-    info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
-    info.imageExtent = extent;
-    info.imageArrayLayers = 1;
-    info.imageUsage = (imageUsage(config->usage, config->format) | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                       VK_IMAGE_USAGE_TRANSFER_DST_BIT) &
-                      caps.supportedUsageFlags;
-    info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-    info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    info.presentMode = presentMode(config->presentMode);
-    info.clipped = VK_TRUE;
-    VkResult r = vk::CreateSwapchainKHR(device->device, &info, nullptr, &surface->swapchain);
-    if (r != VK_SUCCESS) {
-        surface->swapchain = VK_NULL_HANDLE;
-        error(device, WGPUErrorType_Internal, "vkCreateSwapchainKHR %d (%ux%u, format %d)", int(r), extent.width,
-              extent.height, int(info.imageFormat));
-        return;
-    }
-    uint32_t count = 0;
-    vk::GetSwapchainImagesKHR(device->device, surface->swapchain, &count, nullptr);
-    std::vector<VkImage> vi(count);
-    vk::GetSwapchainImagesKHR(device->device, surface->swapchain, &count, vi.data());
-    const VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    for (VkImage image : vi) {
-        auto* t = new WGPUTextureImpl;
-        t->device = device;
-        t->image = image;
-        t->format = config->format;
-        t->usage = config->usage | WGPUTextureUsage_RenderAttachment;
-        t->width = extent.width;
-        t->height = extent.height;
-        surface->images.push_back(Ref<WGPUTextureImpl>::adopt(t));
-        VkSemaphore s;
-        vk::CreateSemaphore(device->device, &semaphore, nullptr, &s);
-        surface->rendered.push_back(s);
-    }
-    for (uint32_t i = 0; i <= count; i++) {
-        VkSemaphore s;
-        vk::CreateSemaphore(device->device, &semaphore, nullptr, &s);
-        surface->acquires.push_back({s, 0});
-    }
     surface->format = config->format;
+    surface->usage = config->usage;
     surface->presentMode = config->presentMode;
-    log("surface: configured %ux%u, %u images, format %d, present mode %d", extent.width, extent.height, count,
-        int(info.imageFormat), int(info.presentMode));
+    if (!surface->makeSwapchain()) return;
+    const VkExtent2D extent = surface->swapchainExtent;
 
     // The display thread (R2_DISPLAY_THREAD=0 in r2_env.txt: none): the game renders into a ring of 3 offscreen frames
     const char* env = std::getenv("R2_DISPLAY_THREAD");
     const bool wanted = !(env && std::strcmp(env, "0") == 0);
-    if (wanted && (info.imageUsage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
+    if (wanted && (surface->swapchainUsage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
         std::vector<WGPUTextureImpl*> ring;
         WGPUTextureDescriptor d{};
         d.usage = config->usage | WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |

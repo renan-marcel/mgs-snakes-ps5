@@ -9,7 +9,8 @@ Aurora's sources and must exist before they compile.
 
 - r2vk_rename.h: #define wgpuX r2vk_wgpuX (forced into r2vk's sources: r2vk defines r2vk_wgpu*, Dawn keeps wgpu*)
 - dispatch_rename.h: #define wgpuX r2dispatch_wgpuX (forced into Aurora's, ImGui's backend's and the port's sources)
-- dispatch.cpp: r2dispatch_wgpuX(...) calls r2vk_wgpuX(...) or Dawn's wgpuX(...), by r2dispatchEngine()
+- dispatch.cpp: r2dispatch_wgpuX(...) calls r2vk_wgpuX(...) or Dawn's wgpuX(...), by r2dispatchEngine(); each call
+  timed for the profile when R2_VK_PROFILE=1 (r2vk/profile.h)
 """
 import os
 import re
@@ -43,17 +44,18 @@ rename_dispatch = banner + "#pragma once\n" + "".join(f"#define {n} r2dispatch_{
 
 lines = [banner,
          "// (compiled without either rename header: wgpu* here are Dawn's)\n",
-         "#include <webgpu/webgpu.h>\n\n#include \"r2vk/dispatch.h\"\n\n",
+         "#include <webgpu/webgpu.h>\n\n#include \"r2vk/dispatch.h\"\n#include \"r2vk/profile.h\"\n\n",
          "#pragma clang diagnostic ignored \"-Wunused-parameter\"\n\n",
          "extern \"C\" {\n"]
 for ret, name, params in functions:
     lines.append(f"{ret} r2vk_{name}({params});\n")
 lines.append("\nstatic inline bool useR2vk() { return r2dispatchEngine() == 1; }\n\n")
-for ret, name, params in functions:
+for index, (ret, name, params) in enumerate(functions):
     args = ", ".join(arg_names(params))
     ret_kw = "" if ret.strip() == "void" else "return "
     r2vk_call = f"return r2vk_{name}({args});" if ret_kw else f"r2vk_{name}({args}); return;"
     lines.append(f"{ret} r2dispatch_{name}({params}) {{\n"
+                 f"    r2vk::prof::Scope prof({index}, \"{name}\");  // (R2_VK_PROFILE=1: r2vk/profile.h)\n"
                  f"    if (useR2vk()) {{ {r2vk_call} }}\n"
                  f"    {ret_kw}{name}({args});\n"
                  f"}}\n")

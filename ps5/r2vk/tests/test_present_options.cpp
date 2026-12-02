@@ -28,3 +28,14 @@ TEST(present_options_set_and_get) {
     CHECK_EQ(got.frameGeneration, 2);
     CHECK_EQ(got.sharpness, 20);
 }
+
+TEST(present_options_output_rate) {
+    const int both[] = {60, 120};
+    const int only60[] = {60};
+    CHECK_EQ(r2vk::wantedHz({1, true, 0, false, 120}, both, 2), 120);    // (frame generation on, the TV has it)
+    CHECK_EQ(r2vk::wantedHz({0, true, 0, false, 120}, both, 2), 60);     // (frame generation off: 60)
+    CHECK_EQ(r2vk::wantedHz({2, true, 0, false, 120}, only60, 1), 60);   // (the TV lacks it: 60)
+    CHECK_EQ(r2vk::wantedHz({2, true, 0, false, 0}, both, 2), 60);       // (none asked)
+    CHECK_EQ(r2vk::wantedHz({2, true, 0, false, 90}, both, 2), 60);      // (a rate the TV lacks)
+    CHECK_EQ(sanitize({1, true, 0, false, -3}).outputHz, 0);
+}

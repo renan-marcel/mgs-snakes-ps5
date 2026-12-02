@@ -18,6 +18,7 @@ add_library(r2vk STATIC
     display.cpp
     encoder.cpp
     formats.cpp
+    framegen.cpp
     instance.cpp
     keys.cpp
     objects.cpp
@@ -25,6 +26,7 @@ add_library(r2vk STATIC
     pass.cpp
     pipeline.cpp
     pools.cpp
+    profile.cpp
     queue.cpp
     resources.cpp
     staging.cpp

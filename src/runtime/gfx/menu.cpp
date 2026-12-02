@@ -767,6 +767,16 @@ bool aspectRow(const char* text, settings::Aspect& value, const char* help) {
     return true;
 }
 
+#if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
+bool r2vkRunning() {
+#if defined(R2_PS5_BOTH_ENGINES)
+    return r2dispatchEngine() == 1;
+#else
+    return true;
+#endif
+}
+#endif
+
 bool fpsRow(const char* text, int& fps, const char* help) {
     if (!settings::kGameHighFps) {  // (60 only for now: see settings.h kGameHighFps)
         infoRow(text, "60 FPS",
@@ -787,6 +797,38 @@ bool fpsRow(const char* text, int& fps, const char* help) {
     fps = settings::kFpsChoices[next];
     return true;
 }
+
+#if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
+// PS5, r2vk with frame generation on: the display's own rates (60, 120 where the TV takes it). The game itself stays at
+// 60 (settings::appliedFps); r2vk's display thread switches the display mode and fills the lines with made frames.
+// Frame generation off, or Dawn: the usual row (60 only).
+bool fgFrameRateRow(int& fps, bool frameGeneration) {
+    if (!r2vkRunning() || !frameGeneration) {
+        return fpsRow("Frame rate", fps,
+                      "Above 60 the game runs more frames per second at its normal speed. With the VULKAN (R2VK) "
+                      "engine, turn on frame generation (below) to show more than 60.");
+    }
+    int rates[8];
+    const int n = std::min(r2vkDisplayRates(rates, 8), 8);
+    if (n <= 1) {
+        infoRow("Frame rate", "60 FPS", "The display offers no other rate at this resolution.", kDim);
+        return false;
+    }
+    int cur = 0;
+    for (int i = 0; i < n; i++)
+        if (rates[i] == fps) cur = i;
+    if (rates[cur] != fps && rates[cur] != 60) cur = 0;
+    const bool sel = rowBegin("Frame rate",
+                              "Frames shown per second with frame generation: the game still runs at 60 and the "
+                              "frames between are made. Above 60 the TV switches to that rate (it must take it).");
+    char buf[16];
+    snprintf(buf, sizeof buf, "%d FPS", rates[cur]);
+    const int next = choiceStep(cur, n, selector("Frame rate", buf, cur > 0, cur < n - 1, sel), sel);
+    if (rates[next] == fps) return false;
+    fps = rates[next];
+    return true;
+}
+#endif
 
 // 0..100: a bar the mouse drags, left/right step 5
 // The Controls page's stick meter: port 1's control stick as it is (dot), the deadzone (shaded)
@@ -1410,8 +1452,12 @@ void pageDisplay(settings::Settings& s) {
                   "resolutions it shows as a grid over smooth gradients. Off, like Dolphin's \"Disable Dithering\" code."))
         s_changed = true;
     heading("PERFORMANCE");
+#if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
+    if (fgFrameRateRow(s.fps, s.frameGeneration != 0)) s_changed = s_display = true;
+#else
     if (fpsRow("Frame rate", s.fps, "Above 60 the game runs more frames per second at its normal speed."))
         s_changed = s_display = true;
+#endif
     if (toggleRow("Show frame rate", s.showFps, "Frames per second in the top-left corner.")) s_changed = true;
     if (toggleRow("Prepare shaders at start", s.precompileShaders,
                   s_launcher ? "Before the game starts, compiles every shader it has used on this device (PREPARING "
@@ -1435,19 +1481,14 @@ void pageDisplay(settings::Settings& s) {
     }
 #if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
     // PS5, r2vk (frame generation, M2): frames made between the game's own, shown by r2vk's display thread
-#if defined(R2_PS5_BOTH_ENGINES)
-    const bool r2vkRunning = r2dispatchEngine() == 1;
-#else
-    const bool r2vkRunning = true;
-#endif
-    if (r2vkRunning) {
+    if (r2vkRunning()) {
         heading("FRAME GENERATION");
         {
             static const char* const kNames[] = {"OFF", "AUTO", "2x", "3x", "4x"};
             const bool sel = rowBegin("Frame generation",
                                       "Frames made between the game's own, for a smoother picture: the game itself "
-                                      "still runs at its own rate. AUTO fills up to the display's 60. Fast motion "
-                                      "can smear a little; paused while this menu is open.");
+                                      "still runs at its own rate. AUTO fills up to the display's rate (Frame rate, "
+                                      "above). Fast motion can smear a little; paused while this menu is open.");
             const int cur = std::clamp(s.frameGeneration, 0, 4);
             const int next = choiceStep(cur, 5, selector("frame_generation", kNames[cur], cur > 0, cur < 4, sel), sel);
             if (next != cur) {
@@ -3721,7 +3762,7 @@ void hudFrameEnd(bool world) {
 #if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
     {  // r2vk's display thread (frame generation): the Display rows and whether the menu is open, once per frame
         const settings::Settings& st = settings::get();
-        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open};
+        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open, st.fps};
         r2vkSetPresentOptions(&o);
     }
 #endif
