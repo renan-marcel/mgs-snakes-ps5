@@ -68,6 +68,9 @@
 #if defined(__PROSPERO__) && defined(R2_PS5_BOTH_ENGINES)
 #include <r2vk/dispatch.h>
 #endif
+#if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
+#include <r2vk/control.h>
+#endif
 
 namespace rt::gfx {
 namespace {
@@ -1430,6 +1433,45 @@ void pageDisplay(settings::Settings& s) {
             s_changed = true;
         }
     }
+#if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
+    // PS5, r2vk (frame generation, M2): frames made between the game's own, shown by r2vk's display thread
+#if defined(R2_PS5_BOTH_ENGINES)
+    const bool r2vkRunning = r2dispatchEngine() == 1;
+#else
+    const bool r2vkRunning = true;
+#endif
+    if (r2vkRunning) {
+        heading("FRAME GENERATION");
+        {
+            static const char* const kNames[] = {"OFF", "AUTO", "2x", "3x", "4x"};
+            const bool sel = rowBegin("Frame generation",
+                                      "Frames made between the game's own, for a smoother picture: the game itself "
+                                      "still runs at its own rate. AUTO fills up to the display's 60. Fast motion "
+                                      "can smear a little; paused while this menu is open.");
+            const int cur = std::clamp(s.frameGeneration, 0, 4);
+            const int next = choiceStep(cur, 5, selector("frame_generation", kNames[cur], cur > 0, cur < 4, sel), sel);
+            if (next != cur) {
+                s.frameGeneration = next;
+                s_changed = true;
+            }
+        }
+        if (toggleRow("Frame pacing", s.framePacing,
+                      "Each frame shown for the same time (on even display lines). Off: shown as soon as made, "
+                      "slightly less delay, less even."))
+            s_changed = true;
+        {
+            const bool sel = rowBegin("Sharpness", "Sharpening of the shown picture: 0 off, 100 the strongest.");
+            const int cur = std::clamp(s.sharpness / 10, 0, 10);
+            char text[16];
+            std::snprintf(text, sizeof text, "%d", cur * 10);
+            const int next = choiceStep(cur, 11, selector("sharpness", text, cur > 0, cur < 10, sel), sel);
+            if (next != cur) {
+                s.sharpness = next * 10;
+                s_changed = true;
+            }
+        }
+    }
+#endif
 }
 
 const char* speakersLabel(settings::Speakers sp) {
@@ -3676,6 +3718,13 @@ void setHudAnchoring(bool on) { s_hudWanted = on; }
 bool frameHadWorld() { return s_frameWorld; }
 void hudFrameEnd(bool world) {
     s_frameWorld = world;
+#if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
+    {  // r2vk's display thread (frame generation): the Display rows and whether the menu is open, once per frame
+        const settings::Settings& st = settings::get();
+        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open};
+        r2vkSetPresentOptions(&o);
+    }
+#endif
     static bool last = false;
     const bool on = s_hudWanted && world;
     if (on != last) AuroraSetHudAnchoring(last = on);

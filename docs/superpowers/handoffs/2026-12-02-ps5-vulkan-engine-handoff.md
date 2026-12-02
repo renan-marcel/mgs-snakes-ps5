@@ -1,6 +1,6 @@
 # Handoff: the PS5 Vulkan engine (r2vk)
 
-Updated at the end of every task. Last update: 2026-12-02, M1 done (Tasks 1–9; Task 9 screenshots waived by the owner); M2 next.
+Updated at the end of every task. Last update: 2026-12-02, M1 done; M2 Task 1 done (rows + settings + control call); M2 Task 2 next.
 
 ## What this is
 
@@ -90,6 +90,15 @@ M2 plan written, waiting for the owner's go: `docs/superpowers/plans/2026-12-02-
 
 Plan `docs/superpowers/plans/2026-12-02-ps5-frame-generation-m2.md`, started 2026-12-02 (owner: "vamos para as
 implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2/progress.md`.
+
+- Task 1 done: Display page, end, section FRAME GENERATION (only while r2vk runs): Frame generation OFF/AUTO/2x/3x/4x
+  (default AUTO), Frame pacing (on), Sharpness 0-100 in 10s; settings.ini `frame_generation`, `frame_pacing`,
+  `sharpness` (console: saved 4x/on/60, read back over FTP); `ps5/r2vk/include/r2vk/control.h` +
+  `control.cpp`: `r2vkSetPresentOptions` called every frame from `hudFrameEnd` (paused = the port's menu open),
+  `r2vk::presentOptions()` for Task 2. The rows only save for now: the picture changes from Task 3.
+- Next: Task 2, r2vk's display thread (game frames passed through unchanged, paced at 60).
+- WSL now runs with 12 processors (`.wslconfig`, backup `.wslconfig.bak`); its mirrored networking fails to start
+  (0x8007054f, falls back to no network): builds need no network; reboot Windows if a download is needed.
 
 ## Next
 

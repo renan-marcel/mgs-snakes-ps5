@@ -12,6 +12,7 @@ set(R2VK_STUBS_CPP "${CMAKE_CURRENT_BINARY_DIR}/stubs.gen.cpp")
 
 add_library(r2vk STATIC
     binding.cpp
+    control.cpp
     copies.cpp
     core.cpp
     encoder.cpp
@@ -53,6 +54,8 @@ target_include_directories(r2vk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${DAWN_TH
 # dawncpp_headers is Dawn's header-only target (webgpu.h, webgpu_cpp.h): nothing of Dawn's own is linked
 target_link_libraries(r2vk PUBLIC dawncpp_headers PRIVATE tint_api tint_lang_wgsl_reader tint_lang_spirv_writer)
 target_include_directories(r2vk PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+# (the port's PS5 code: r2vk is linked, its control calls exist; r2vk/control.h)
+target_compile_definitions(r2vk INTERFACE R2_PS5_HAS_R2VK)
 
 # both: Dawn and r2vk in one eboot (docs/superpowers/plans/2026-12-02-ps5-engine-choice.md). r2vk's wgpu* become
 # r2vk_wgpu*; r2gpu (the target Aurora links) forces dispatch_rename.h into its users, whose wgpu* calls then reach
