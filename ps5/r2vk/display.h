@@ -28,6 +28,12 @@ namespace r2vk {
 // on the first line at or after `arrival`, and never before one step after the last shown (`lastShown`; -inf: none).
 std::vector<double> presentTimes(double arrival, double interval, int shown, double vsync, double lastShown);
 
+// Pure (host tested, tests/test_multiplier.cpp). Frames shown per game frame: frame generation `mode` (0 off, 1 Auto,
+// 2-4 fixed) against the display lines the game's frame interval covers (more than the lines would pile up), at most
+// 4; 1 while the port's menu is open, with memory low, after a gap over kFrameGapMs (loading) or before an interval.
+constexpr double kFrameGapMs = 100.0;
+int multiplier(int mode, double gameIntervalMs, double displayHz, double gapMs, bool menuOpen, bool memoryLow);
+
 void setPresentReport(const std::string& report);  // (control.cpp: r2vkPresentReport)
 void setDisplayRates(const std::vector<int>& rates);  // (control.cpp: r2vkDisplayRates; surface.cpp sets them)
 class FrameGen;

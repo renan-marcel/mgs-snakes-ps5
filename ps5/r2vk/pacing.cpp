@@ -19,3 +19,14 @@ std::vector<double> presentTimes(double arrival, double interval, int shown, dou
 }
 
 }  // namespace r2vk
+
+namespace r2vk {
+
+int multiplier(int mode, double gameIntervalMs, double displayHz, double gapMs, bool menuOpen, bool memoryLow) {
+    if (mode <= 0 || menuOpen || memoryLow || gapMs > kFrameGapMs || gameIntervalMs <= 0 || displayHz <= 0) return 1;
+    const long lines = std::max(1L, std::lround(gameIntervalMs * displayHz / 1000.0));
+    const long wanted = mode == 1 ? 4 : mode;  // (Auto: as many as the lines hold, up to 4)
+    return int(std::clamp(std::min(wanted, lines), 1L, 4L));
+}
+
+}  // namespace r2vk

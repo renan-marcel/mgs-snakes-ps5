@@ -27,7 +27,30 @@ double nowMs() {
                       std::chrono::steady_clock::now().time_since_epoch()).count()) / 1000.0;
 }
 
-constexpr double kGapMs = 100.0;  // a longer wait between game frames (loading): the new frame alone
+constexpr double kGapMs = kFrameGapMs;  // a longer wait between game frames (loading): the new frame alone
+
+// Device memory near its budget (VMA's heap budgets, device-local heaps over 90 %): no frame generation then (its
+// frames and vectors are ~40 MB at 1080p). Read at most once a second.
+bool memoryLow(WGPUDeviceImpl* device) {
+    static double checkedAt = -1e9;
+    static bool low = false;
+    const double now = nowMs();
+    if (now - checkedAt < 1000.0) return low;
+    checkedAt = now;
+    const VkPhysicalDeviceMemoryProperties* props = nullptr;
+    vmaGetMemoryProperties(device->vma, &props);
+    VmaBudget budgets[VK_MAX_MEMORY_HEAPS];
+    vmaGetHeapBudgets(device->vma, budgets);
+    bool now_low = false;
+    for (uint32_t i = 0; props && i < props->memoryHeapCount; i++) {
+        if (!(props->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) || !budgets[i].budget) continue;
+        if (double(budgets[i].usage) > 0.9 * double(budgets[i].budget)) now_low = true;
+    }
+    if (now_low != low) log("display: device memory %s: frame generation %s", now_low ? "low" : "back",
+                            now_low ? "paused" : "resumed");
+    low = now_low;
+    return low;
+}
 
 // a GENERAL rgba8 image of frame generation's, blitted into the swapchain image (the blit converts to its format)
 void blitInto(VkCommandBuffer cb, VkImage src, WGPUTextureImpl* dst, uint32_t w, uint32_t h) {
@@ -216,10 +239,9 @@ void Display::run() {
         const double gap = lastArrival_ > 0 ? arrival - lastArrival_ : 1e9;
         lastArrival_ = arrival;
         if (gap <= kGapMs) interval_ = interval_ > 0 ? 0.8 * interval_ + 0.2 * gap : gap;
-        int multiplier = options.frameGeneration == 0 ? 1 : options.frameGeneration == 1 ? 2 : options.frameGeneration;
-        const long lines = std::max(1L, std::lround(interval_ / vsync_));  // (more frames than lines: a backlog)
-        const int shown = int(std::min<long>(multiplier, lines));
-        const bool generate = shown > 1 && !options.paused && gap <= kGapMs;
+        const bool low = options.frameGeneration != 0 && memoryLow(device);
+        const int shown = multiplier(options.frameGeneration, interval_, 1000.0 / vsync_, gap, options.paused, low);
+        const bool generate = shown > 1;
 
         if (!lockBig()) return;
         int idx;
@@ -245,8 +267,10 @@ void Display::run() {
             submitAlone(device, cb, nullptr, nullptr, {Ref<RefCounted>(game)});
             std::lock_guard<std::mutex> l(mutex_);
             frames_[idx].state = State::Free;
+        } else if (fg_ && (options.frameGeneration == 0 || low)) {
+            fg_.reset();  // (off, or memory low: its frames and vectors given back)
         } else if (fg_) {
-            fg_->forget();  // (paused or off: the next pair starts again)
+            fg_->forget();  // (paused, a gap, nothing to make: the next pair starts again)
         }
         bigLock().unlock();
 
