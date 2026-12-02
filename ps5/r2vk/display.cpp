@@ -239,9 +239,10 @@ void Display::run() {
         const double gap = lastArrival_ > 0 ? arrival - lastArrival_ : 1e9;
         lastArrival_ = arrival;
         if (gap <= kGapMs) interval_ = interval_ > 0 ? 0.8 * interval_ + 0.2 * gap : gap;
-        const bool low = options.frameGeneration != 0 && memoryLow(device);
+        const bool low = (options.frameGeneration != 0 || options.sharpness > 0) && memoryLow(device);
         const int shown = multiplier(options.frameGeneration, interval_, 1000.0 / vsync_, gap, options.paused, low);
         const bool generate = shown > 1;
+        const float sharp = float(options.sharpness) / 100.0f;  // (0: no pass)
 
         if (!lockBig()) return;
         int idx;
@@ -256,7 +257,8 @@ void Display::run() {
         cv_.notify_all();
         if (nowMs() - queuedAt > 1.5 * vsync_) late_++;  // (waited over a line and a half to be taken)
         WGPUTextureImpl* game = frames_[idx].texture;
-        if (generate && (!fg_ || fg_->width() != game->width || fg_->height() != game->height)) {
+        if ((generate || (sharp > 0 && !low)) &&
+            (!fg_ || fg_->width() != game->width || fg_->height() != game->height)) {
             fg_.reset();
             fg_ = std::make_unique<FrameGen>(device, game->width, game->height, ring);
         }
@@ -267,7 +269,7 @@ void Display::run() {
             submitAlone(device, cb, nullptr, nullptr, {Ref<RefCounted>(game)});
             std::lock_guard<std::mutex> l(mutex_);
             frames_[idx].state = State::Free;
-        } else if (fg_ && (options.frameGeneration == 0 || low)) {
+        } else if (fg_ && ((options.frameGeneration == 0 && sharp == 0) || low)) {
             fg_.reset();  // (off, or memory low: its frames and vectors given back)
         } else if (fg_) {
             fg_->forget();  // (paused, a gap, nothing to make: the next pair starts again)
@@ -289,7 +291,8 @@ void Display::run() {
                 const float t = float(k) / float(count);
                 if (!show([&](VkCommandBuffer cb, WGPUTextureImpl* dst) {
                         fg_->make(cb, t);
-                        blitInto(cb, fg_->made(), dst, w, h);
+                        blitInto(cb, sharp > 0 ? fg_->sharpen(cb, FrameGen::Source::Made, 0, sharp) : fg_->made(), dst,
+                                 w, h);
                     }, at[k - 1], options.pacing)) {
                     return;
                 }
@@ -297,7 +300,10 @@ void Display::run() {
                 lastShown_ = at[k - 1];
             }
             if (!cut && !newer()) {
-                if (!show([&](VkCommandBuffer cb, WGPUTextureImpl* dst) { blitInto(cb, fg_->newest(), dst, w, h); },
+                if (!show([&](VkCommandBuffer cb, WGPUTextureImpl* dst) {
+                        blitInto(cb, sharp > 0 ? fg_->sharpen(cb, FrameGen::Source::Newest, 0, sharp) : fg_->newest(),
+                                 dst, w, h);
+                    },
                           at[count - 1], options.pacing)) {
                     return;
                 }
@@ -305,6 +311,18 @@ void Display::run() {
             } else {
                 skipped_++;
             }
+        } else if (sharp > 0 && fg_ && fg_->ok() && fg_->width() == game->width && fg_->height() == game->height) {
+            // passed through, sharpened: the game's frame through the sharpen pass, blitted into the swapchain image
+            const bool ok = show(
+                [&](VkCommandBuffer cb, WGPUTextureImpl* dst) {
+                    blitInto(cb, fg_->sharpen(cb, FrameGen::Source::Ring, size_t(idx), sharp), dst, game->width,
+                             game->height);
+                    std::lock_guard<std::mutex> l(mutex_);
+                    frames_[idx].state = State::Free;  // (its last reader is in this submission)
+                },
+                0, false);
+            if (!ok) return;
+            lastShown_ = nowMs();
         } else {  // passed through: the game's frame copied into the swapchain image
             const bool ok = show(
                 [&](VkCommandBuffer cb, WGPUTextureImpl* dst) {
@@ -333,11 +351,11 @@ void Display::run() {
             char line[256];
             std::snprintf(line, sizeof line,
                           "display: %llu shown, %llu made, %llu skipped, %llu late, %llu dropped, step %.1f ms, "
-                          "game %.1f ms, frame generation %d (x%d), %.0f Hz",
+                          "game %.1f ms, frame generation %d (x%d), %.0f Hz, sharpness %d",
                           (unsigned long long)shown_, (unsigned long long)made_, (unsigned long long)skipped_,
                           (unsigned long long)late_,
                           (unsigned long long)dropped_, shown_ > 1 ? stepSum_ / double(shown_ - 1) : 0.0, interval_,
-                          options.frameGeneration, generate ? shown : 1, 1000.0 / vsync_);
+                          options.frameGeneration, generate ? shown : 1, 1000.0 / vsync_, options.sharpness);
             log("%s", line);
             setPresentReport(line);
             shown_ = made_ = skipped_ = late_ = dropped_ = 0;

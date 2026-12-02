@@ -1,6 +1,7 @@
 // r2vk: frame generation (framegen.h).
 #include "framegen.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -9,6 +10,7 @@
 #include "fg/fg_flow.spv.h"
 #include "fg/fg_luma.spv.h"
 #include "fg/fg_median.spv.h"
+#include "fg/fg_sharpen.spv.h"
 #include "fg/fg_synth.spv.h"
 #include "formats.h"
 
@@ -118,6 +120,7 @@ FrameGen::FrameGen(WGPUDeviceImpl* device, uint32_t width, uint32_t height, cons
     good = good && makeImage(raw_, VK_FORMAT_R16G16B16A16_SFLOAT, bw, bh);
     good = good && makeImage(vectors_, VK_FORMAT_R16G16B16A16_SFLOAT, bw, bh);
     good = good && makeImage(made_, VK_FORMAT_R8G8B8A8_UNORM, width, height);
+    good = good && makeImage(sharp_, VK_FORMAT_R8G8B8A8_UNORM, width, height);
     {
         VkBufferCreateInfo b{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         b.size = 16;
@@ -179,12 +182,13 @@ FrameGen::FrameGen(WGPUDeviceImpl* device, uint32_t width, uint32_t height, cons
     flowPipe_ = makePipeline(fg_flow_spv, sizeof fg_flow_spv, flow_);
     medianPipe_ = makePipeline(fg_median_spv, sizeof fg_median_spv, two_);
     synthPipe_ = makePipeline(fg_synth_spv, sizeof fg_synth_spv, synth_);
-    if (!copyPipe_ || !lumaPipe_ || !flowPipe_ || !medianPipe_ || !synthPipe_) {
+    sharpPipe_ = makePipeline(fg_sharpen_spv, sizeof fg_sharpen_spv, two_);
+    if (!copyPipe_ || !lumaPipe_ || !flowPipe_ || !medianPipe_ || !synthPipe_ || !sharpPipe_) {
         log("framegen: pipelines not made");
         return;
     }
 
-    const uint32_t sets = uint32_t(ring_.size()) * 2 + 2 + 2 + 1 + 2;
+    const uint32_t sets = uint32_t(ring_.size()) * 3 + 2 + 2 + 1 + 2 + 3;
     const VkDescriptorPoolSize sizes[] = {{kSampled, sets * 3}, {kStorage, sets}, {kBuffer, sets}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = sets;
@@ -254,6 +258,17 @@ FrameGen::FrameGen(WGPUDeviceImpl* device, uint32_t width, uint32_t height, cons
     }
     medianSet_ = allocate(twoLayout_);
     write(medianSet_, {{kSampled, raw_.view, G}, {kStorage, vectors_.view, G}});
+    sharpMadeSet_ = allocate(twoLayout_);
+    write(sharpMadeSet_, {{kSampled, made_.view, G}, {kStorage, sharp_.view, G}});
+    for (int slot = 0; slot < 2; slot++) {
+        sharpFrameSets_[slot] = allocate(twoLayout_);
+        write(sharpFrameSets_[slot], {{kSampled, frames_[slot].view, G}, {kStorage, sharp_.view, G}});
+    }
+    for (size_t r = 0; r < ring_.size(); r++) {
+        VkDescriptorSet s = allocate(twoLayout_);
+        write(s, {{kSampled, ringViews_[r], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {kStorage, sharp_.view, G}});
+        sharpRingSets_.push_back(s);
+    }
     ok_ = true;
     log("framegen: ready, %ux%u (luma %ux%u, %ux%u blocks)", width, height, lw, lh, bw, bh);
 }
@@ -261,7 +276,7 @@ FrameGen::FrameGen(WGPUDeviceImpl* device, uint32_t width, uint32_t height, cons
 FrameGen::~FrameGen() {
     waitSerial(device_, device_->submitted, UINT64_MAX);
     VkDevice d = device_->device;
-    for (VkPipeline p : {copyPipe_, lumaPipe_, flowPipe_, medianPipe_, synthPipe_}) {
+    for (VkPipeline p : {copyPipe_, lumaPipe_, flowPipe_, medianPipe_, synthPipe_, sharpPipe_}) {
         if (p) vk::DestroyPipeline(d, p, nullptr);
     }
     if (pool_) vk::DestroyDescriptorPool(d, pool_, nullptr);
@@ -275,7 +290,7 @@ FrameGen::~FrameGen() {
     for (VkImageView v : ringViews_) {
         if (v) vk::DestroyImageView(d, v, nullptr);
     }
-    for (Image* i : {&frames_[0], &frames_[1], &lumas_[0], &lumas_[1], &raw_, &vectors_, &made_}) {
+    for (Image* i : {&frames_[0], &frames_[1], &lumas_[0], &lumas_[1], &raw_, &vectors_, &made_, &sharp_}) {
         if (i->view) vk::DestroyImageView(d, i->view, nullptr);
         if (i->image) vmaDestroyImage(device_->vma, i->image, i->allocation);
     }
@@ -286,7 +301,7 @@ void FrameGen::initLayouts(VkCommandBuffer cb) {
     if (!fresh_) return;
     fresh_ = false;
     std::vector<VkImageMemoryBarrier2> b;
-    for (Image* i : {&frames_[0], &frames_[1], &lumas_[0], &lumas_[1], &raw_, &vectors_, &made_}) {
+    for (Image* i : {&frames_[0], &frames_[1], &lumas_[0], &lumas_[1], &raw_, &vectors_, &made_, &sharp_}) {
         VkImageMemoryBarrier2 m{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         m.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         m.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -347,6 +362,27 @@ void FrameGen::make(VkCommandBuffer cb, float t) {
     fullBarrier(cb);
 }
 
+VkImage FrameGen::sharpen(VkCommandBuffer cb, Source source, size_t ring, float amount) {
+    initLayouts(cb);
+    VkDescriptorSet set = sharpMadeSet_;
+    if (source == Source::Newest) set = sharpFrameSets_[cur_];
+    if (source == Source::Ring) {
+        if (ring >= ring_.size()) return VK_NULL_HANDLE;
+        WGPUTextureImpl* game = ring_[ring];
+        std::vector<VkImageMemoryBarrier2> b;
+        game->track.use(game->image, {0, 1, 0, 1}, Use::Sampled, b);
+        barriers(cb, b, {});
+        set = sharpRingSets_[ring];
+    }
+    const Push push{amount, 0.0f};
+    vk::CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, sharpPipe_);
+    vk::CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, two_, 0, 1, &set, 0, nullptr);
+    vk::CmdPushConstants(cb, two_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
+    vk::CmdDispatch(cb, groups(width_, 16), groups(height_, 8), 1);
+    fullBarrier(cb);
+    return sharp_.image;
+}
+
 // --- the console self-test -------------------------------------------------------------------------------------
 
 namespace {
@@ -384,10 +420,62 @@ HostBuffer hostBuffer(WGPUDeviceImpl* device, size_t bytes) {
 
 }  // namespace
 
+// A soft vertical edge (0.3 | 0.4 0.6 | 0.7 at the middle columns) sharpened at 1 and at 0: at 1 the two middle
+// columns move apart (the edge steeper), at 0 the picture is unchanged.
+void FrameGen::sharpenTest(WGPUDeviceImpl* device) {
+    constexpr uint32_t W = 64, H = 16;
+    const size_t bytes = size_t(W) * H * 4;
+    auto level = [](uint32_t x) { return x < W / 2 - 1 ? 0.3f : x == W / 2 - 1 ? 0.4f : x == W / 2 ? 0.6f : 0.7f; };
+    double step[2] = {0, 0}, change0 = 1;
+    for (int pass = 0; pass < 2; pass++) {  // 0: amount 0; 1: amount 1
+        FrameGen fg(device, W, H, {});
+        HostBuffer up = hostBuffer(device, bytes), down = hostBuffer(device, bytes);
+        if (!fg.ok() || !up.data || !down.data) {
+            log("framegen self-test: sharpen FAILED (not made)");
+            return;
+        }
+        for (uint32_t y = 0; y < H; y++) {
+            for (uint32_t x = 0; x < W; x++) {
+                for (int c = 0; c < 4; c++) {
+                    up.data[(size_t(y) * W + x) * 4 + c] = c == 3 ? 255 : uint8_t(std::lround(level(x) * 255));
+                }
+            }
+        }
+        vmaFlushAllocation(device->vma, up.allocation, 0, VK_WHOLE_SIZE);
+        VkCommandBuffer cb = beginCommands(device);
+        fg.initLayouts(cb);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {W, H, 1};
+        vk::CmdCopyBufferToImage(cb, up.buffer, fg.frames_[0].image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+        fullBarrier(cb);
+        fg.cur_ = 0;
+        const VkImage out = fg.sharpen(cb, Source::Newest, 0, pass == 0 ? 0.0f : 1.0f);
+        vk::CmdCopyImageToBuffer(cb, out, VK_IMAGE_LAYOUT_GENERAL, down.buffer, 1, &region);
+        fullBarrier(cb);
+        const uint64_t serial = submitAlone(device, cb, nullptr, nullptr, {});
+        waitSerial(device, serial, UINT64_MAX);
+        vmaInvalidateAllocation(device->vma, down.allocation, 0, VK_WHOLE_SIZE);
+        const size_t row = size_t(H / 2) * W;
+        step[pass] = (down.data[(row + W / 2) * 4] - down.data[(row + W / 2 - 1) * 4]) / 255.0;
+        if (pass == 0) {
+            double worst = 0;
+            for (uint32_t x = 0; x < W; x++) worst = std::max(worst, std::fabs(down.data[(row + x) * 4] / 255.0 - level(x)));
+            change0 = worst;
+        }
+        vmaDestroyBuffer(device->vma, up.buffer, up.allocation);
+        vmaDestroyBuffer(device->vma, down.buffer, down.allocation);
+    }
+    const bool pass = change0 < 0.003 && step[1] > step[0] + 0.05;
+    log("framegen self-test: sharpen %s (edge step %.3f at 0 -> %.3f at 1; largest change at 0: %.4f)",
+        pass ? "ok" : "FAILED", step[0], step[1], change0);
+}
+
 void FrameGen::selfTest(WGPUDeviceImpl* device) {
     Lock big(bigLock());
     constexpr uint32_t W = 256, H = 128;
     const size_t bytes = size_t(W) * H * 4;
+    sharpenTest(device);
     for (int test = 0; test < 2; test++) {  // 0: moved 8 px right; 1: an unrelated picture (a scene cut)
         FrameGen fg(device, W, H, {});
         HostBuffer up = hostBuffer(device, bytes * 2), down = hostBuffer(device, bytes);
