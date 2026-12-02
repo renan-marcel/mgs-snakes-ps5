@@ -222,7 +222,6 @@ void savePipelineCache(WGPUDeviceImpl* device, bool force) {
 // --- shader modules --------------------------------------------------------------------------------------------
 
 WGPUShaderModule wgpuDeviceCreateShaderModule(WGPUDevice device, const WGPUShaderModuleDescriptor* descriptor) {
-    Lock lock(bigLock());
     auto* m = new WGPUShaderModuleImpl;
     m->device = device;
     m->label = str(descriptor->label);
@@ -257,16 +256,25 @@ WGPUComputePipelineImpl::~WGPUComputePipelineImpl() {
     deferDestroy(d, [d, p] { vk::DestroyPipeline(d->device, p, nullptr); });
 }
 
+// Pipelines and shader modules are made outside the big lock: Aurora builds pipelines on several worker threads while
+// its render thread records and submits (Tint and the Vulkan pipeline compile are the slow part; vkCreate*Pipelines
+// and the pipeline cache are thread safe; a module's Tint program is guarded by its own mutex, wgsl.cpp). Only the
+// table of equal descriptors is under the lock.
 WGPURenderPipeline wgpuDeviceCreateRenderPipeline(WGPUDevice device, const WGPURenderPipelineDescriptor* descriptor) {
-    Lock lock(bigLock());
     const uint64_t key = hashKey(*descriptor);
-    if (auto it = device->renderPipelines.find(key); it != device->renderPipelines.end()) {
-        WGPURenderPipelineImpl* p = it->second.get();
-        addRef(p);
-        return p;
+    {
+        Lock lock(bigLock());
+        if (auto it = device->renderPipelines.find(key); it != device->renderPipelines.end()) {
+            WGPURenderPipelineImpl* p = it->second.get();
+            addRef(p);
+            return p;
+        }
     }
     auto* p = new WGPURenderPipelineImpl;
     p->device = device;
+    // (the key holds the modules by address: the pipeline keeps them, so no other module gets their address)
+    p->modules.emplace_back(descriptor->vertex.module);
+    if (descriptor->fragment) p->modules.emplace_back(descriptor->fragment->module);
     const std::string label = str(descriptor->label);
     if (!descriptor->layout) {
         error(device, WGPUErrorType_Validation, "CreateRenderPipeline %s: an explicit layout is needed (no auto)",
@@ -430,12 +438,18 @@ WGPURenderPipeline wgpuDeviceCreateRenderPipeline(WGPUDevice device, const WGPUR
         error(device, WGPUErrorType_Validation, "vkCreateGraphicsPipelines %d (%s)", int(r), label.c_str());
         return p;
     }
+    Lock lock(bigLock());
+    if (auto it = device->renderPipelines.find(key); it != device->renderPipelines.end()) {
+        WGPURenderPipelineImpl* first = it->second.get();  // (another thread made the same one meanwhile)
+        addRef(first);
+        release(p);
+        return first;
+    }
     device->renderPipelines.emplace(key, Ref<WGPURenderPipelineImpl>(p));
     return p;
 }
 
 WGPUComputePipeline wgpuDeviceCreateComputePipeline(WGPUDevice device, const WGPUComputePipelineDescriptor* descriptor) {
-    Lock lock(bigLock());
     auto* p = new WGPUComputePipelineImpl;
     p->device = device;
     const std::string label = str(descriptor->label);

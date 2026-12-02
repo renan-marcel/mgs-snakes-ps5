@@ -301,6 +301,7 @@ struct WGPURenderPipelineImpl : r2vk::RefCounted {
     WGPUDeviceImpl* device = nullptr;
     VkPipeline pipeline = VK_NULL_HANDLE;  // (null: it failed; its draws are skipped)
     r2vk::Ref<WGPUPipelineLayoutImpl> layout;
+    std::vector<r2vk::Ref<WGPUShaderModuleImpl>> modules;
     ~WGPURenderPipelineImpl() override;
 };
 

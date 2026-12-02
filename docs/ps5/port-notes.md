@@ -198,3 +198,20 @@ chord. `ps5/game/ps5_controls.cpp` holds them; every change is behind `__PROSPER
   launch log while the menu is open. Next: catch it in the debugger (ps5debug: a breakpoint at the call,
   `0x92780c2` in the old build) and look at the registers and the other threads; then a real fix, and the line
   goes.
+
+## r2vk engine (2026-12-02)
+
+The PS5 build can link r2vk (WebGPU on Vulkan/RADV, `ps5/r2vk/`) instead of Dawn: `R2_PS5_ENGINE=vulkan`
+(build folder `~/ps5-r2vk`). Dawn stays the default until the parity check (plan Task 9).
+
+- First run of the game (M1b): title, intro cutscene, Dock and the port's menu draw; no `r2vk: unimplemented` line.
+- Stalls when a scene first loads were longer than Dawn's (6.3 s longest, 32 fps in play): r2vk made pipelines under
+  its one big lock, so Aurora's pipeline workers ran one at a time and the render thread waited behind them. Pipelines
+  and shader modules are now made outside the lock (only the table of equal pipelines is locked; each module's Tint
+  program has its own mutex, as in Dawn). After: 47.4 fps / longest 2474 ms in the first 30 s, Dawn 48.8 / 2467 ms.
+- The equal-pipeline table keys modules by address; a pipeline now keeps its modules so an address is not reused.
+- Vulkan's pipeline cache is kept in `/data/homebrew/PPSA99203/r2vk-pipelines.bin` (822 KB after one run), so later
+  runs compile less; Dawn keeps nothing between runs here (`Failed to open pipeline cache database` on both engines
+  is Aurora's own database, unrelated).
+- The game's logs on the r2vk build ended without the closing lines when the game was closed from the system; no
+  crash report was written.

@@ -38,6 +38,7 @@ void error(WGPUDeviceImpl* device, WGPUErrorType type, const char* format, ...) 
     va_start(args, format);
     std::vsnprintf(message, sizeof message, format, args);
     va_end(args);
+    Lock lock(bigLock());  // (pipelines are made outside it, objects.h)
     log("error (%d): %s", int(type), message);
     if (device && device->onError.callback) {
         WGPUDevice d = device;

@@ -2,6 +2,8 @@
 // SPIR-V writer, with its defaults (robustness on, SPIR-V 1.3) and no binding remapping.
 #include "wgsl.h"
 
+#include <mutex>
+
 #include "src/tint/lang/spirv/writer/writer.h"
 #include "src/tint/lang/wgsl/reader/reader.h"
 
@@ -11,6 +13,7 @@ struct WgslModule {
     std::unique_ptr<tint::Source::File> file;  // (the program points into it)
     tint::Program program;
     std::string error;
+    std::mutex mutex;  // (pipelines on several threads lower the same program; Dawn guards it the same way)
 };
 
 std::shared_ptr<WgslModule> parseWgsl(std::string_view source, std::string_view label) {
@@ -31,7 +34,10 @@ Spirv compileWgsl(const WgslModule& module, const std::string& entryPoint, bool 
         out.error = module.error;
         return out;
     }
-    auto ir = tint::wgsl::reader::ProgramToLoweredIR(module.program);
+    auto ir = [&] {
+        std::lock_guard<std::mutex> lock(const_cast<WgslModule&>(module).mutex);
+        return tint::wgsl::reader::ProgramToLoweredIR(module.program);
+    }();
     if (ir != tint::Success) {
         out.error = "Tint IR: " + ir.Failure().reason;
         return out;
