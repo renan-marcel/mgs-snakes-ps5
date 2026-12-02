@@ -215,3 +215,13 @@ The PS5 build can link r2vk (WebGPU on Vulkan/RADV, `ps5/r2vk/`) instead of Dawn
   is Aurora's own database, unrelated).
 - The game's logs on the r2vk build ended without the closing lines when the game was closed from the system; no
   crash report was written.
+
+### The options menu abort in memmove: root cause (2026-12-02)
+
+Found through the both-engines build (Dawn chosen), which aborted in the first frame with the temporary log line
+showing `len=18446744073709551615` (`WGPU_STRLEN`). Dawn's `utils::NormalizeMessageString` measures a label with
+`BoundedStrlen(str, length)` = `memchr(str, 0, length)`; for `WGPU_STRLEN` that is `memchr(str, 0, SIZE_MAX)`, whose end
+pointer wraps around, and the console's libc memchr then finds nothing (depending on where the string lies: hence the
+"heisenbug", the temporary line moved data and hid it). The length came back as SIZE_MAX and PushDebugGroup's copy
+aborted in memmove. Fix: `patches/dawn/0002-strlen-for-wgpu-strlen.patch` (strlen for `WGPU_STRLEN`); the temporary
+line in `Commands.cpp` is gone (the file is pristine again). r2vk never had it (`str()` uses strlen for `WGPU_STRLEN`).

@@ -65,6 +65,9 @@
 #ifdef __PROSPERO__
 #include "../../../ps5/game/ps5_controls.h"
 #endif
+#if defined(__PROSPERO__) && defined(R2_PS5_BOTH_ENGINES)
+#include <r2vk/dispatch.h>
+#endif
 
 namespace rt::gfx {
 namespace {
@@ -1336,6 +1339,27 @@ void pageDisplay(settings::Settings& s) {
             s_changed = true;
         }
     }
+#if defined(__PROSPERO__) && defined(R2_PS5_BOTH_ENGINES)
+    {
+        // PS5 with both engines (ps5/r2vk/include/r2vk/dispatch.h): the one Aurora gets at the next start
+        const int running = r2dispatchEngine();
+        static const char* const kNames[] = {"DAWN", "VULKAN (R2VK)"};
+        const bool sel = rowBegin("Graphics engine",
+                                  s.gfxEngine != running
+                                      ? "Vulkan (r2vk): the port's own engine. Dawn: the engine of the other platforms. "
+                                        "TAKES EFFECT AT THE NEXT START."
+                                      : "Vulkan (r2vk): the port's own engine. Dawn: the engine of the other platforms. "
+                                        "Takes effect at the next start.");
+        const int cur = s.gfxEngine == 0 ? 0 : 1;
+        char text[64];
+        std::snprintf(text, sizeof text, "%s%s", kNames[cur], cur != running ? " (NEXT START)" : "");
+        const int next = choiceStep(cur, 2, selector("gfx_engine", text, cur > 0, cur < 1, sel), sel);
+        if (next != cur) {
+            s.gfxEngine = next;
+            s_changed = true;
+        }
+    }
+#endif
     {
         static const int kLevels[] = {1, 2, 4, 8, 16};
         static const char* const kNames[] = {"OFF", "2x", "4x", "8x", "16x"};

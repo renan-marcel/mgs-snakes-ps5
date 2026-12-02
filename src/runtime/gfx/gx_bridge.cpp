@@ -37,6 +37,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#if defined(__PROSPERO__) && defined(R2_PS5_BOTH_ENGINES)
+#include <r2vk/dispatch.h>
+#endif
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -2276,6 +2279,18 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
     // pipelines are neither derived from the cached shaders nor built from their stored rows
     // (patch 0028) - Aurora's own default is on, and applyDisplaySettings below comes too late.
     AuroraSetUberShaders(uberShaderMode());
+#if defined(__PROSPERO__) && defined(R2_PS5_BOTH_ENGINES)
+    {
+        // PS5 with both engines: settings.ini's gfx_engine (Display page) picks the one Aurora gets, before its
+        // first WebGPU call; r2vk only if Vulkan answers, else Dawn (ps5/r2vk/include/r2vk/dispatch.h)
+        int engine = settings::get().gfxEngine;
+        if (engine == 1 && !r2vkAvailable()) {
+            std::fprintf(stderr, "gpu engine: r2vk unavailable (no Vulkan device), Dawn instead\n");
+            engine = 0;
+        }
+        r2dispatchSelect(engine);
+    }
+#endif
     const AuroraInfo info = aurora_initialize(argc, argv, &cfg);
     if (background) {
         if (SDL_Window* w = aurora_get_window()) {

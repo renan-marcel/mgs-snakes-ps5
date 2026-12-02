@@ -94,6 +94,7 @@ void set(const std::string& key, const std::string& value) {
     else if (key == "resolution") { if (n >= 0 && n < int(Resolution::Count)) s.resolution = Resolution(n); }
     else if (key == "msaa") s.msaa = n >= 4 ? 4 : 1;
 #ifdef __PROSPERO__
+    else if (key == "gfx_engine") s.gfxEngine = value == "dawn" ? 0 : 1;
     else if (key.rfind("pad_", 0) == 0 && padBindIndex(key.c_str() + 4) >= 0)
         s.padBind[padBindIndex(key.c_str() + 4)] = n >= -1 && n <= 16 ? n : -1;
 #endif
@@ -337,6 +338,8 @@ void save() {
     fprintf(f, "# anisotropic filtering forced on: 1 off (the game's own), 2, 4, 8, 16\n");
     fprintf(f, "anisotropy=%d\n", s.anisotropy);
 #ifdef __PROSPERO__
+    fprintf(f, "# PS5: the graphics engine, from the next start: r2vk (Vulkan) or dawn\n");
+    fprintf(f, "gfx_engine=%s\n", s.gfxEngine == 0 ? "dawn" : "r2vk");
     fprintf(f, "# PS5: the DualSense position of each GameCube button: 0 cross, 1 circle, 2 square, 3 triangle, 4 touch pad, "
                "6 options, 7 L3, 8 R3, 9 L1, 10 R1, 15 L2, 16 R2, -1 none\n");
     for (int i = 0; i < 8; i++) fprintf(f, "pad_%s=%d\n", kPadBindNames[i], s.padBind[i]);

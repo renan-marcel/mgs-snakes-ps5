@@ -18,7 +18,7 @@ foreach(target aurora_core aurora_gx aurora_vi aurora_pad aurora_si aurora_gd au
 endforeach()
 
 # r2vk, the WebGPU engine on Vulkan, when chosen (the top-level CMakeLists.txt's R2_PS5_ENGINE)
-if(R2_PS5_ENGINE STREQUAL "vulkan")
+if(R2_PS5_ENGINE STREQUAL "vulkan" OR R2_PS5_ENGINE STREQUAL "both")
     add_subdirectory(r2vk)
 endif()
 

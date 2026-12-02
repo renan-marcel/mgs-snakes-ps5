@@ -14,10 +14,10 @@ B=${R2_PS5_BUILD:-$HOME/ps5-r2vk}
 out=/tmp/r2vk-tests
 # the pure sources: those a test needs that make no Vulkan calls
 sources=()
-for f in formats.cpp tracker.cpp staging.cpp pools.cpp keys.cpp; do
+for f in formats.cpp tracker.cpp staging.cpp pools.cpp keys.cpp dispatch_select.cpp; do
     if [[ -e $r2vk/$f ]]; then sources+=("$r2vk/$f"); fi
 done
-clang++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-parameter -I"$r2vk" -I"$here" -I"$dawn/include" \
+clang++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-parameter -I"$r2vk" -I"$r2vk/include" -I"$here" -I"$dawn/include" \
     -I"$B/_deps/dawn-build/gen/include" -I"$dawn/third_party/vulkan-headers/src/include" \
     "$here"/*.cpp "${sources[@]}" -o "$out"
 "$out"

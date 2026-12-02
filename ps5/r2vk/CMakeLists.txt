@@ -52,3 +52,26 @@ target_include_directories(r2vk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${DAWN_TH
                                         "${CMAKE_SOURCE_DIR}/extern/vma/include")
 # dawncpp_headers is Dawn's header-only target (webgpu.h, webgpu_cpp.h): nothing of Dawn's own is linked
 target_link_libraries(r2vk PUBLIC dawncpp_headers PRIVATE tint_api tint_lang_wgsl_reader tint_lang_spirv_writer)
+target_include_directories(r2vk PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+# both: Dawn and r2vk in one eboot (docs/superpowers/plans/2026-12-02-ps5-engine-choice.md). r2vk's wgpu* become
+# r2vk_wgpu*; r2gpu (the target Aurora links) forces dispatch_rename.h into its users, whose wgpu* calls then reach
+# gen/dispatch.cpp, which calls Dawn's or r2vk's. The gen/ files are checked in (Dawn is pinned); r2gpu_check fails
+# the build if Dawn's webgpu.h no longer gives the same files.
+if(R2_PS5_ENGINE STREQUAL "both")
+    target_compile_options(r2vk PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/gen/r2vk_rename.h")
+    add_library(r2gpu STATIC gen/dispatch.cpp dispatch_runtime.cpp dispatch_select.cpp)
+    target_compile_features(r2gpu PRIVATE cxx_std_20)
+    target_compile_definitions(r2gpu PRIVATE VK_NO_PROTOTYPES)
+    target_include_directories(r2gpu PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+                                     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${DAWN_THIRD_PARTY_DIR}/vulkan-headers/src/include")
+    target_link_libraries(r2gpu PUBLIC dawn::webgpu_dawn r2vk)
+    target_compile_options(r2gpu INTERFACE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/gen/dispatch_rename.h")
+    target_compile_definitions(r2gpu INTERFACE R2_PS5_BOTH_ENGINES)
+    add_custom_target(r2gpu_check ALL
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-dispatch.py" "${R2VK_WEBGPU_H}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/gen" --check
+        DEPENDS dawn_headers
+        COMMENT "r2vk: ps5/r2vk/gen matches Dawn's webgpu.h")
+    add_dependencies(r2gpu r2gpu_check)
+endif()
