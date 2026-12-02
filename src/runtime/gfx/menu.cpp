@@ -2789,7 +2789,7 @@ void ps5ButtonRows() {
     }
     infoRow("+Control Pad", "D-PAD", "The d-pad.", kText);
     infoRow("Control Stick / C Stick", "LEFT STICK / RIGHT STICK", "The sticks.", kText);
-    infoRow("This menu", "TOUCH PAD + OPTIONS", "Press the touch pad and Options together to open or close this menu.", kText);
+    infoRow("This menu", "TOUCH PAD", "Click the touch pad (or touch pad + Options) to open or close this menu.", kText);
 }
 #endif
 
@@ -3296,7 +3296,7 @@ bool drawMenu(settings::Settings& s, float t) {
     if (s_section == Controls) hint += s_usingPad ? "      " + clear + "  CLEAR" : "      DEL  CLEAR";
     if (s_launcher) hint += s_usingPad ? std::string("      ") + padStartName() + "  LAUNCH" : "";
 #ifdef __PROSPERO__
-    else hint += "      " + back + " / TOUCH PAD + OPTIONS  CLOSE";
+    else hint += "      " + back + " / TOUCH PAD  CLOSE";
 #else
     else hint += s_usingPad ? "      " + back + " / " + padBackName() + "  CLOSE" : "      ESC / F1  CLOSE";
 #endif
@@ -3774,11 +3774,8 @@ void menuEvent(const void* p) {
                (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
         s_backChord = true;
     } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
-#ifdef __PROSPERO__
-        const bool toggle = false;  // PS5: the menu opens and closes on Touch pad + Options only (the DualSense reference)
-#else
+        // (PS5: the touch pad's click alone too, as well as touch pad + Options; tested on the console 2026-12-02)
         const bool toggle = s_backDown && !s_backChord && (!automatedRun() || getenv("R2_HOTKEY_TEST"));
-#endif
         s_backDown = false;
         // the MGS2 button layout in play: View is the codec, as in Metal Gear Solid 2 (input.cpp)
         if (toggle && !s_open && !s_launcher && settings::get().buttonLayout == 0 && gameInPlay()) {

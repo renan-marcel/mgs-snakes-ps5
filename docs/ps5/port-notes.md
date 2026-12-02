@@ -142,7 +142,7 @@ chord. `ps5/game/ps5_controls.cpp` holds them; every change is behind `__PROSPER
 | START | Options |
 | Control Stick / C Stick / +Control Pad | left stick / right stick / d-pad |
 | (free) | L2, L3 / R3 (Lower weapon), touch pad |
-| the port's menu | touch pad click + Options together (the touch pad alone does nothing) |
+| the port's menu | touch pad click (alone, or with Options); Options does not reach the game during the chord |
 
 - Presets (Controls > Controller layout) change the face buttons only: Nintendo (above), Xbox / PC (A ✕, B ○, X □,
   Y △), Swap face (A ✕, B ○, X △, Y □); any button set by hand (Controls > GameCube buttons) makes it Custom.
@@ -152,6 +152,12 @@ chord. `ps5/game/ps5_controls.cpp` holds them; every change is behind `__PROSPER
   each change, over whatever Aurora had saved (an old profile no longer decides anything).
 - The port's menu confirms with the button bound to A, goes back with B's, clears with Y's; L1 / R1 tabs; d-pad rows.
 - No MGS2 layout, keyboard or touch rows on the PS5 (`button_layout` is always `gamecube` there).
-- The console layer (platform.c, ps5_pad.cpp) is unchanged: it already matched the reference (0.12 stick dead zone,
-  rumble mode 2, the touch pad's click as Back, Options as Start, intercepted samples dropped).
+- `ps5_pad.cpp`'s virtual gamepad lists every button from SOUTH to DPAD_RIGHT, GUIDE included though it never fires:
+  SDL numbers a virtual joystick's buttons in the mask's order, and with GUIDE left out every later button arrived one
+  off (Options as L3, L1 as R1, R1 as d-pad up - the "wrong inputs" before this change; logged 2026-12-02).
+- The rest of the console layer already matched the reference (0.12 stick dead zone, rumble mode 2, the touch pad's
+  click as Back, Options as Start, intercepted samples dropped).
+- Open question: two sessions with the menu on the chord only aborted in Dawn (`AddNullTerminatedString` <-
+  `aurora::imgui::render`, the allocation check) on the menu's first frame; with the touch pad alone toggling too, two
+  sessions opened it by chord and by touch pad without a fault. Not explained; watch for it.
 - `ps5TriggerClicks` (95% on / 90% off) still applies when L or R is bound to L2 / R2 by hand.

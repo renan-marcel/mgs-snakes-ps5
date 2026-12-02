@@ -1211,6 +1211,17 @@ void poll() {
         PADRead(st);
 #ifdef __PROSPERO__
         ps5TriggerClicks(st);  // the L / R clicks with hysteresis (above)
+        {  // the port's menu chord (touch pad + Options) is not the game's: no START from Options while the touch pad is
+           // held, until Options is let go (the DualSense reference: the menu's chord never reaches the game)
+            static bool chord = false;
+            const auto src = aurora::pad::port_controller(0);
+            SDL_Gamepad* g = src ? SDL_GetGamepadFromID(aurora::input::gamepad_for_source(src)) : nullptr;
+            const bool back = g && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK);
+            const bool start = g && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_START);
+            if (back && start) chord = true;
+            if (!start) chord = false;
+            if (chord || back) st[0].button = u16(st[0].button & ~PAD_BUTTON_START);
+        }
 #endif
         readPhysical();
         if (s_curveTriggers[0] && st[0].err == PAD_ERR_NONE) {  // (the test's log: after the curve)
