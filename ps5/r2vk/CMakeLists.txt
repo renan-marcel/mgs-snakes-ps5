@@ -11,7 +11,17 @@ set(R2VK_WEBGPU_H "${dawn_BINARY_DIR}/gen/include/dawn/webgpu.h")
 set(R2VK_STUBS_CPP "${CMAKE_CURRENT_BINARY_DIR}/stubs.gen.cpp")
 
 add_library(r2vk STATIC
-    core.cpp)
+    core.cpp
+    encoder.cpp
+    formats.cpp
+    instance.cpp
+    objects.cpp
+    queue.cpp
+    surface.cpp
+    texture.cpp
+    tracker.cpp
+    vk.cpp
+    vma.cpp)
 # R2VK_STUBS OFF: no stubs, so the link names every function still missing (how api.txt was measured)
 option(R2VK_STUBS "r2vk: stub the webgpu.h functions not implemented yet" ON)
 if(R2VK_STUBS)
@@ -25,6 +35,9 @@ if(R2VK_STUBS)
     target_sources(r2vk PRIVATE "${R2VK_STUBS_CPP}")
 endif()
 target_compile_features(r2vk PRIVATE cxx_std_20)
+# No Vulkan prototypes (every call goes through r2vk::vk); VMA loads its functions from the device
+target_compile_definitions(r2vk PRIVATE VK_NO_PROTOTYPES VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1)
+set_source_files_properties(vma.cpp PROPERTIES COMPILE_OPTIONS "-Wno-nullability-completeness;-Wno-unused-variable")
 target_compile_options(r2vk PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
 target_include_directories(r2vk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${DAWN_THIRD_PARTY_DIR}/vulkan-headers/src/include"
                                         "${CMAKE_SOURCE_DIR}/extern/vma/include")

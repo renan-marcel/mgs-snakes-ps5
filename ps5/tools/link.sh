@@ -49,7 +49,8 @@ if "$sdk/bin/llvm-nm" --defined-only "$sdk/target/lib/libps5platform.a" 2>/dev/n
     printf '{\n    local:\n        localeconv;\n};\n' > "$work/link/localeconv-local.map"
     radv_link_flags+=(--defsym=localeconv=ps5_localeconv --version-script "$work/link/localeconv-local.map")
 fi
-# The libc names ps5/platform/ps5_libc.c defines stay inside the title (it may export no libc name)
+# The libc names ps5/platform/ps5_libc.c defines stay inside the title (it may export no libc name);
+# a title that pulls none of them in (the r2vk probe) links too: --undefined-version
 {
     printf '{\n    local:\n'
     for name in syscall isatty fork vfork setsid fchown strsignal backtrace_symbols readlinkat pathconf getcwd; do
@@ -60,7 +61,7 @@ fi
 link() {
     "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" "$@" \
         --version-script "$native/app-symbols.map" --version-script "$work/link/local.map" \
-        --exclude-libs=ALL --gc-sections --error-limit=0 \
+        --exclude-libs=ALL --gc-sections --error-limit=0 --undefined-version \
         -e _start -Map="$work/link/title.map" -o "$work/link/llvm-pie.elf" \
         "$work/link/obj/app_crt.o" "${inputs[@]}" \
         "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" \
