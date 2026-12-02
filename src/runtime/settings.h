@@ -63,6 +63,13 @@ struct Settings {
     Resolution resolution = Resolution::Window;
     Aspect aspect = Aspect::R4_3;
     bool hudEdges = true;  // widescreen: the flight HUD at the screen edges
+    // The port's menu (menu.cpp): how big its tabs, rows and descriptions are, in percent of the
+    // display-height size: 100 normal, 125 large, 150 extra large
+#ifdef __PROSPERO__
+    int menuScale = 125;  // PS5: a TV across the room
+#else
+    int menuScale = 100;
+#endif
     // A controller's buttons (input.cpp): 0 as in Metal Gear Solid 2 (Master Collection) - in play A
     // crouches, X uses the weapon, Menu pauses, View opens the codec; menus A confirm, B cancel - read
     // by position on any controller; 1 the GameCube buttons as bound (the Controls page's rows)

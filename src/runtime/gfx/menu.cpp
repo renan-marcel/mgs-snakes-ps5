@@ -1343,6 +1343,18 @@ void pageDisplay(settings::Settings& s) {
         s_changed = s_display = true;
     if (toggleRow("HUD at screen edges", s.hudEdges, "Widescreen: the radar and other HUD pieces sit at the edges of the screen."))
         s_changed = true;
+    {
+        static const int kScales[] = {100, 125, 150};
+        static const char* const kNames[] = {"NORMAL", "LARGE", "EXTRA LARGE"};
+        const bool sel = rowBegin("Menu size", "How big this menu's tabs, rows and descriptions are (bigger: easier to read from across the room).");
+        int cur = 0;
+        while (cur < 2 && kScales[cur] < s.menuScale) cur++;
+        const int next = choiceStep(cur, 3, selector("menu_scale", kNames[cur], cur > 0, cur < 2, sel), sel);
+        if (next != cur) {
+            s.menuScale = kScales[next];
+            s_changed = true;
+        }
+    }
     if (toggleRow("Fill menu backgrounds", s.tileMenus,
                   "Widescreen: the menus' panel backgrounds repeat into the sides of the screen."))
         s_changed = true;
@@ -3192,7 +3204,10 @@ bool drawMenu(settings::Settings& s, float t) {
                           : "ARROWS  MOVE      ENTER  OPEN, SELECT      BACKSPACE  PARENT FOLDER      ESC  BACK";
     drawText(bg, s_font, 16.f * s_ui, ImVec2(a.x + pad, footY), kDim, hint.c_str(), 2.f * s_ui);
 
-    // the interactive part: an invisible window over the panel body
+    // the interactive part: an invisible window over the panel body. Its tabs, rows and the
+    // description below take the Menu size setting (the frame, title and footer keep theirs).
+    const float frameUi = s_ui;
+    s_ui *= float(s.menuScale) / 100.f;
     const float top = headerBottom;
     ImGui::SetNextWindowPos(ImVec2(a.x + pad, top), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w - 2.f * pad, helpY - 24.f * s_ui - top), ImGuiCond_Always);
@@ -3241,6 +3256,7 @@ bool drawMenu(settings::Settings& s, float t) {
         if (s_display) applyDisplaySettings();
     }
     ImGui::End();
+    s_ui = frameUi * std::min(float(s.menuScale) / 100.f, 1.25f);  // (the description: at most large, or two lines reach the footer)
     if (s_help) {
         // one line, smaller where it is long; two lines (split at the space nearest the middle)
         // where it would get too small
@@ -3265,6 +3281,7 @@ bool drawMenu(settings::Settings& s, float t) {
             drawText(bg, s_font, px, ImVec2(a.x + pad, helpY + px * 0.6f), alpha(kHolo, 220), l2.c_str(), tr);
         }
     }
+    s_ui = frameUi;
     s_focus = false;
     if (s_captureRow < 0 && s_navBackTb && tbNow() >= s_navBackTb) s_navBackTb = 0;
     return true;
