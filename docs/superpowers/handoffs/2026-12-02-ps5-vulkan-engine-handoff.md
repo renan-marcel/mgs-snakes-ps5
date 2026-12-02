@@ -127,6 +127,9 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   `FrameGen::sharpen` on made, newest and pass-through frames (also with frame generation off and the menu open).
   Self-test (`R2_FG_SELFTEST=1`): edge 0.200 -> 0.263 at 100, unchanged at 0 (0.0020). 120 Hz, 100: 0 late. Owner: ok.
 
+- PR opened: https://github.com/renan-marcel/mgs-snakes-ps5/pull/3 (branch pushed to origin; 27 commits over main;
+  `extern/aurora` local changes not included). Task 6 still pending in it.
+
 ## Next
 
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.
