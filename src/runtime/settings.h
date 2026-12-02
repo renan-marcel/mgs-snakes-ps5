@@ -66,7 +66,7 @@ struct Settings {
     // The port's menu (menu.cpp): how big its tabs, rows and descriptions are, in percent of the
     // display-height size: 100 normal, 125 large, 150 extra large
 #ifdef __PROSPERO__
-    int menuScale = 125;  // PS5: a TV across the room
+    int menuScale = 150;  // PS5: extra large (a TV across the room)
 #else
     int menuScale = 100;
 #endif
