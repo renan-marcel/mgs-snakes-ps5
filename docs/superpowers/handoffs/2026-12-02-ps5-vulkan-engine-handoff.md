@@ -117,11 +117,14 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   old mode back on failure). Console: 1920x1080 at 119.88 Hz, 600 shown / 300 made per 5 s, 0 late; owner:
   "Ficou perfeito". At 120 Hz 3x/4x act as 2x (one line between game frames). Host tests 27/27.
 
+- Task 4 done (1c721c3): `multiplier()` in pacing.cpp (pure, `tests/test_multiplier.cpp`): Auto = the display lines
+  between game frames (60 fps game: x1 at 60 Hz, x2 at 120 Hz; 30 fps: x2 / x4), fixed modes capped by the lines,
+  1 with the menu open, a gap > 100 ms, memory low (VMA device-local heap > 90 % of budget, "display: device memory
+  low" in the log); FrameGen freed when off or memory low. Console: menu open 0 made, resumes after; owner:
+  "Continuou fluida". Host tests 30/30.
+
 ## Next
 
-- **M2 Task 4**: `multiplier(mode, gameIntervalMs, displayHz, gapMs, menuOpen, memoryLow)` pure + host test
-  (`test_multiplier.cpp`); Auto picks from the display rate; pauses/loading show no ghost; frame generation off when
-  memory is low.
 - **M2 Task 5**: sharpness (RCAS-style pass after synth, the Sharpness row works; today it only saves).
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.
 - Then the performance validation the owner asked for (Dock, r2vk vs Dawn, profile off), the whole-branch review,
