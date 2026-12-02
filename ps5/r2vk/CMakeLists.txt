@@ -15,11 +15,13 @@ add_library(r2vk STATIC
     control.cpp
     copies.cpp
     core.cpp
+    display.cpp
     encoder.cpp
     formats.cpp
     instance.cpp
     keys.cpp
     objects.cpp
+    pacing.cpp
     pass.cpp
     pipeline.cpp
     pools.cpp

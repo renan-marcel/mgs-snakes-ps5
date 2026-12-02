@@ -37,6 +37,7 @@ typedef struct VmaAllocator_T* VmaAllocator;
 typedef struct VmaAllocation_T* VmaAllocation;
 
 namespace r2vk {
+class Display;  // (display.h)
 
 struct RefCounted {
     std::atomic<uint32_t> refs{1};
@@ -244,6 +245,10 @@ struct WGPUSurfaceImpl : r2vk::RefCounted {
     size_t acquiredSlot = 0;
     WGPUTextureFormat format = WGPUTextureFormat_Undefined;
     WGPUPresentMode presentMode = WGPUPresentMode_Fifo;
+    double lineMs = 1000.0 / 60.0;  // the display mode's refresh period
+    // The display thread (display.h; null: the game presents swapchain images itself). Stopped before the big lock
+    // is taken where possible (Configure, Unconfigure): its thread polls for the lock and sees the stop.
+    std::unique_ptr<r2vk::Display> display;
     void unconfigure();
     ~WGPUSurfaceImpl() override;
 };

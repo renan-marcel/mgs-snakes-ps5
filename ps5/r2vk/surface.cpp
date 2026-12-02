@@ -5,7 +5,11 @@
 // PRESENT_SRC in a small submission of its own, which signals the semaphore vkQueuePresentKHR waits for.
 #include <algorithm>
 
+#include <cstdlib>
+#include <cstring>
+
 #include "core.h"
+#include "display.h"
 #include "objects.h"
 
 using namespace r2vk;
@@ -47,6 +51,7 @@ WGPUPresentMode webgpuPresentMode(VkPresentModeKHR mode) {
 }  // namespace
 
 void WGPUSurfaceImpl::unconfigure() {
+    display.reset();
     if (!swapchain) return;
     vk::DeviceWaitIdle(device->device);
     retire(device);
@@ -122,6 +127,7 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, const WGPUSurfaceDe
     surface->instance = instance;
     surface->width = chosen.visibleRegion.width;
     surface->height = chosen.visibleRegion.height;
+    if (chosen.refreshRate) surface->lineMs = 1e6 / double(chosen.refreshRate);
     if ((r = vk::CreateDisplayPlaneSurfaceKHR(instance->instance, &info, nullptr, &surface->surface)) != VK_SUCCESS) {
         log("surface: vkCreateDisplayPlaneSurfaceKHR %d", int(r));
         surface->surface = VK_NULL_HANDLE;
@@ -182,6 +188,7 @@ WGPUStatus wgpuSurfaceGetCapabilities(WGPUSurface surface, WGPUAdapter adapter, 
 void wgpuSurfaceCapabilitiesFreeMembers(WGPUSurfaceCapabilities) {}  // (static)
 
 void wgpuSurfaceConfigure(WGPUSurface surface, const WGPUSurfaceConfiguration* config) {
+    surface->display.reset();  // (before the big lock: its thread may be waiting for it)
     Lock lock(bigLock());
     WGPUDeviceImpl* device = config->device;
     surface->unconfigure();
@@ -203,7 +210,8 @@ void wgpuSurfaceConfigure(WGPUSurface surface, const WGPUSurfaceConfiguration* c
     info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     info.imageExtent = extent;
     info.imageArrayLayers = 1;
-    info.imageUsage = (imageUsage(config->usage, config->format) | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &
+    info.imageUsage = (imageUsage(config->usage, config->format) | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                       VK_IMAGE_USAGE_TRANSFER_DST_BIT) &
                       caps.supportedUsageFlags;
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
@@ -244,9 +252,41 @@ void wgpuSurfaceConfigure(WGPUSurface surface, const WGPUSurfaceConfiguration* c
     surface->presentMode = config->presentMode;
     log("surface: configured %ux%u, %u images, format %d, present mode %d", extent.width, extent.height, count,
         int(info.imageFormat), int(info.presentMode));
+
+    // The display thread (R2_DISPLAY_THREAD=0 in r2_env.txt: none): the game renders into a ring of 3 offscreen frames
+    const char* env = std::getenv("R2_DISPLAY_THREAD");
+    const bool wanted = !(env && std::strcmp(env, "0") == 0);
+    if (wanted && (info.imageUsage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) {
+        std::vector<WGPUTextureImpl*> ring;
+        WGPUTextureDescriptor d{};
+        d.usage = config->usage | WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc |
+                  WGPUTextureUsage_TextureBinding;
+        d.dimension = WGPUTextureDimension_2D;
+        d.size = {extent.width, extent.height, 1};
+        d.format = config->format;
+        d.mipLevelCount = 1;
+        d.sampleCount = 1;
+        for (int i = 0; i < 3; i++) {
+            WGPUTextureImpl* t = wgpuDeviceCreateTexture(device, &d);
+            if (!t->image) {
+                release(t);
+                break;
+            }
+            ring.push_back(t);
+        }
+        if (ring.size() == 3) {
+            surface->display = std::make_unique<r2vk::Display>(surface, std::move(ring), surface->lineMs);
+        } else {
+            for (WGPUTextureImpl* t : ring) release(t);
+            log("display: no offscreen frames; the game presents itself");
+        }
+    } else if (wanted) {
+        log("display: the swapchain cannot be copied into; the game presents itself");
+    }
 }
 
 void wgpuSurfaceUnconfigure(WGPUSurface surface) {
+    surface->display.reset();  // (before the big lock: its thread may be waiting for it)
     Lock lock(bigLock());
     surface->unconfigure();
 }
@@ -256,6 +296,10 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture* out) 
     out->texture = nullptr;
     if (!surface->swapchain) {
         out->status = WGPUSurfaceGetCurrentTextureStatus_Error;
+        return;
+    }
+    if (surface->display) {
+        surface->display->acquire(out);
         return;
     }
     WGPUDeviceImpl* device = surface->device;
@@ -288,6 +332,7 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture* out) 
 }
 
 WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
+    if (surface->display) return WGPUStatus(surface->display->present());  // (not under the big lock: it may wait)
     Lock lock(bigLock());
     if (!surface->swapchain || surface->current == UINT32_MAX) return WGPUStatus_Error;
     WGPUDeviceImpl* device = surface->device;

@@ -1,6 +1,6 @@
 # Handoff: the PS5 Vulkan engine (r2vk)
 
-Updated at the end of every task. Last update: 2026-12-02, M1 done; M2 Task 1 done (rows + settings + control call); M2 Task 2 next.
+Updated at the end of every task. Last update: 2026-12-02, M1 done; M2 Tasks 1-2 done (rows; display thread); next: r2vk CPU cost per draw (owner to confirm), then M2 Task 3.
 
 ## What this is
 
@@ -96,7 +96,14 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   `sharpness` (console: saved 4x/on/60, read back over FTP); `ps5/r2vk/include/r2vk/control.h` +
   `control.cpp`: `r2vkSetPresentOptions` called every frame from `hudFrameEnd` (paused = the port's menu open),
   `r2vk::presentOptions()` for Task 2. The rows only save for now: the picture changes from Task 3.
-- Next: Task 2, r2vk's display thread (game frames passed through unchanged, paced at 60).
+- Task 2 done: `ps5/r2vk/display.h/.cpp` (thread; ring of 3 offscreen frames; Present waits while one is queued,
+  100 ms cap; copy into the swapchain image; 5 s report `display: N shown, 0 made, late, dropped, step`),
+  `pacing.cpp` `presentTimes` (pure, host tested, for Task 3). `R2_DISPLAY_THREAD=0` in the title folder's
+  `r2_env.txt` = the old direct present. Console A/B in Dock: same fps with and without (A 30.7-54, B 37-58).
+- Found: Dock in play drops to 30-45 fps on r2vk because the game thread saturates (82-91 % busy at 7-10k
+  draws/frame); Dawn was 61 % at ~4.9k (M1 Task 7). Proposed next: profile and cut r2vk's per-draw CPU cost
+  (recording under the big lock, descriptor/bind work per draw) before M2 Task 3; frame generation does not fix
+  game-logic frames lost to CPU.
 - WSL now runs with 12 processors (`.wslconfig`, backup `.wslconfig.bak`); its mirrored networking fails to start
   (0x8007054f, falls back to no network): builds need no network; reboot Windows if a download is needed.
 
