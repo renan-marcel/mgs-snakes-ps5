@@ -41,8 +41,12 @@
 #include "settings.h"
 
 #ifdef __PROSPERO__
+// ps5/game/ps5_audio.cpp: the console's output (sceAudioOut) pulls from the stream, which has no SDL device there
 namespace ps5 {
-void audioAttach(SDL_AudioDeviceID device);  // ps5/game/ps5_audio.cpp: SDL's mix to the console's output
+void audioAttach(SDL_AudioStream* stream);
+void audioDetach();
+void audioPlay(bool play);
+uint64_t audioUnderruns();
 }
 #endif
 
@@ -93,9 +97,27 @@ void setRatio(float r) {
     SDL_SetAudioStreamFrequencyRatio(s_stream, r);
 }
 
+bool pauseOutput() {
+#ifdef __PROSPERO__
+    ps5::audioPlay(false);
+    return true;
+#else
+    return SDL_PauseAudioStreamDevice(s_stream);
+#endif
+}
+
+bool resumeOutput() {
+#ifdef __PROSPERO__
+    ps5::audioPlay(true);
+    return true;
+#else
+    return SDL_ResumeAudioStreamDevice(s_stream);
+#endif
+}
+
 void stopPlaying() {
     if (!s_playing) return;
-    SDL_PauseAudioStreamDevice(s_stream);
+    pauseOutput();
     s_playing = false;
     setRatio(1.f);
 }
@@ -115,6 +137,10 @@ int deviceChannels() {
 
 // the output's channels for a speakers setting
 int channelsFor(int speakers) {
+#ifdef __PROSPERO__
+    (void)speakers;
+    return 2;  // the console: the game's own stereo mix (sceAudioOut stereo)
+#endif
     switch (settings::Speakers(speakers)) {
     case settings::Speakers::Stereo: return 2;
     case settings::Speakers::Surround51: return 6;
@@ -132,14 +158,20 @@ const char* layoutName(int channels) { return channels == 8 ? "7.1" : channels =
 bool openStream() {
     s_channels = channelsFor(s_speakers);
     const SDL_AudioSpec spec{SDL_AUDIO_S16, s_channels, int(s_rate)};
+#ifdef __PROSPERO__
+    // no SDL device: the console's output takes 48 kHz stereo 16-bit from the stream at its own pace
+    const SDL_AudioSpec out{SDL_AUDIO_S16, 2, 48000};
+    s_stream = SDL_CreateAudioStream(&spec, &out);
+#else
     s_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+#endif
     if (!s_stream) {
         logf("audio", "no audio device: %s", SDL_GetError());
         return false;
     }
     SDL_SetAudioStreamGain(s_stream, s_gain);
 #ifdef __PROSPERO__
-    ps5::audioAttach(SDL_GetAudioStreamDevice(s_stream));
+    ps5::audioAttach(s_stream);
 #endif
     s_playing = false;
     s_ratio = 1.f;
@@ -152,6 +184,9 @@ bool openStream() {
 void reopen(const char* why, bool trouble = true) {
     logf("audio", "output %s: opening the default device again", why);
     if (trouble) s_perfReopened++;
+#ifdef __PROSPERO__
+    ps5::audioDetach();
+#endif
     if (s_stream) SDL_DestroyAudioStream(s_stream);
     s_stream = nullptr;
     openStream();
@@ -237,11 +272,20 @@ std::string perfText() {
     const u64 blocks = s_perfBlocks.exchange(0), gaps = s_perfGaps.exchange(0), dropped = s_perfDropped.exchange(0),
               reopened = s_perfReopened.exchange(0);
     const int peak = s_perfPeak.exchange(0);
-    char t[160];
+    char t[192];
     snprintf(t, sizeof t, "sound %llu blocks, peak %d%%, %llu gaps, %llu dropped%s", (unsigned long long)blocks,
              peak * 100 / 32768, (unsigned long long)gaps, (unsigned long long)dropped,
              reopened ? ", output reopened" : "");
+#ifdef __PROSPERO__
+    static u64 lastShort = 0;
+    const u64 shortNow = ps5::audioUnderruns();
+    std::string r = t;
+    r += ", " + std::to_string(shortNow - lastShort) + " short grains";
+    lastShort = shortNow;
+    return r;
+#else
     return t;
+#endif
 }
 
 void setGain(float gain) {
@@ -306,7 +350,7 @@ void push(const u8* data, u32 frames, u32 rate) {
         if (!stalled && double(tbNow() - t0) / double(kTbClock) >= stallAt) {
             stalled = true;
             logf("audio", "stall test: output paused behind the game's back");
-            SDL_PauseAudioStreamDevice(s_stream);
+            pauseOutput();
         }
     }
     const double bytesPerMs = s_rate * 2.0 * s_channels / 1000.0;
@@ -334,7 +378,7 @@ void push(const u8* data, u32 frames, u32 rate) {
     if (!s_playing) {
         if (nowMs >= s_targetMs) {
             s_avgMs = s_targetMs;
-            if (!SDL_ResumeAudioStreamDevice(s_stream)) {
+            if (!resumeOutput()) {
                 static int logs = 0;
                 if (logs++ < 5) logf("audio", "cannot start the output: %s", SDL_GetError());
             }
