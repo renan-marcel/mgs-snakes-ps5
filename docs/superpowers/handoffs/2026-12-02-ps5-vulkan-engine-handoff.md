@@ -1,6 +1,6 @@
 # Handoff: the PS5 Vulkan engine (r2vk)
 
-Updated at the end of every task. Last update: 2026-12-02, Task 7 done (Tasks 1–7 done, Task 8 next).
+Updated at the end of every task. Last update: 2026-12-02, Task 7 done; engine choice (both engines) done; Task 8 next.
 
 ## What this is
 
@@ -66,15 +66,23 @@ Host tests: 15/15 after Task 7 (run after the console test).
   blend constant 0; stencil reference 0).
 - Descriptor pools grow and stay (about 2 MiB after 10000 sets).
 
-## Default engine
+## Default engine and the engine choice
 
-**r2vk is the PS5 default since 2026-12-02 (the owner's call, before Task 9's comparison):** `R2_PS5_ENGINE` defaults
-to `vulkan`. `~/ps5-m3` stays a Dawn build (its CMake cache says `dawn`): it is Task 9's comparison build. Task 9 still
-does the screenshots, PSNR and 60 s fps comparison; only its "flip the default" step is done.
+- `R2_PS5_ENGINE` defaults to **both** (build folder `~/ps5-both`): Dawn and r2vk in one eboot (173 MB); settings.ini
+  `gfx_engine` (`r2vk` default, or `dawn`) picks one at start; Display page, SCREEN, row "Graphics engine" (shows
+  "(NEXT START)" when it differs from the running one). Plan: `docs/superpowers/plans/2026-12-02-ps5-engine-choice.md`
+  (Tasks 1-3 done, commit `8436635`; Task 4: start time and 60 s Dock per engine still to measure).
+- How: r2vk's `wgpu*` are renamed `r2vk_wgpu*` (`ps5/r2vk/gen/r2vk_rename.h`, forced into r2vk); Aurora/ImGui/the port
+  call `r2dispatch_wgpu*` (`gen/dispatch_rename.h`, forced in through the `r2gpu` target); `gen/dispatch.cpp` sends each
+  call to Dawn or r2vk (`r2dispatchEngine()`). `gen/` is checked in (git add -f: `.gitignore` has `gen/`) and checked
+  against Dawn's webgpu.h at build time (`tools/gen-dispatch.py --check`). `gx_bridge.cpp` selects the engine right
+  before `aurora_initialize`; r2vk only if `r2vkAvailable()`, else Dawn.
+- `~/ps5-r2vk` (vulkan only) and `~/ps5-m3` (Dawn only, Task 9's comparison build) keep their cached engine.
+- The options-menu abort on Dawn is **fixed** (root cause found): `patches/dawn/0002-strlen-for-wgpu-strlen.patch`
+  (Dawn measured `WGPU_STRLEN` labels with `memchr(str, 0, SIZE_MAX)`, which the console's memchr mishandles). The
+  temporary `Commands.cpp` line is gone. `~/ps5-m3` needs a rebuild to get the fix.
 
-Plans written and waiting for the owner's go: `docs/superpowers/plans/2026-12-02-ps5-engine-choice.md` (both engines in
-one eboot, Display row "Graphics engine", default r2vk) and `docs/superpowers/plans/2026-12-02-ps5-frame-generation-m2.md`
-(M2 rows Frame generation / Frame pacing / Sharpness; after Task 9).
+M2 plan written, waiting for the owner's go: `docs/superpowers/plans/2026-12-02-ps5-frame-generation-m2.md`.
 
 ## In progress: Task 8 (owner testing)
 
@@ -94,11 +102,6 @@ menu line). Next: the scene list, each scene "draws right / log clean" in `docs/
 
 ## Open issues
 
-- **The options menu aborted in `memmove` on the Dawn build** (`docs/ps5/port-notes.md`, "The options menu aborts
-  in memmove"). The game on the console has a TEMPORARY log line in `PS5_Dawn/src/src/dawn/native/Commands.cpp`
-  (`AddNullTerminatedString`, not in `patches/dawn`) that hides it; it writes ~60 lines/s while the menu is open.
-  Next: the debugger (ps5debug) at the call, registers and other threads; a real fix; then the line goes.
-  The original file is saved as the scratchpad's `Commands.cpp.orig`; `git -C ../PS5_Dawn/src diff` shows the edit
-  if that folder is a git checkout.
-- `.wslconfig` processors 4 → 16 proposed, not answered (needs `wsl --shutdown`).
+- `.wslconfig` processors 4 → 16 proposed, not answered (needs `wsl --shutdown`); a fresh configure takes ~20 min.
 - The memory check of Task 5 reads the largest free direct-memory block; a VMA total in the log would be stronger.
+- Game logs end without closing lines when the game is closed from the system (no crash report): expected.
