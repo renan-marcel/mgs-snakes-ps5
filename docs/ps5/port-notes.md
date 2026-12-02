@@ -179,3 +179,22 @@ chord. `ps5/game/ps5_controls.cpp` holds them; every change is behind `__PROSPER
   `aurora::imgui::render`, the allocation check) on the menu's first frame; with the touch pad alone toggling too, two
   sessions opened it by chord and by touch pad without a fault. Not explained; watch for it.
 - `ps5TriggerClicks` (95% on / 90% off) still applies when L or R is bound to L2 / R2 by hand.
+
+## The options menu aborts in memmove (2026-12-02, open)
+
+- Opening the menu (ImGui through Dawn) aborted every time (3 launches, the same stack): `aurora::imgui::render` →
+  `wgpuRenderPassEncoderPushDebugGroup("Aurora: Dear Imgui")` → Dawn's `AddNullTerminatedString` → the console's
+  `memmove` (`8000a7dc0`; the abort's frame `8000a7df4` is inside it), which calls `abort()`. Addresses in the
+  crash report are the ELF's + 0x400000 (`ps5::startup` is logged at 51ea20, 11ea20 in `llvm-pie.elf`).
+- Ruled out with the r2vk probe (PPSA99204): the console's `memchr(text, 0, SIZE_MAX)` is right (Dawn measures
+  labels so); `memmove` is bound right (18 bytes from rodata to the stack, and overlapping on the heap, correct).
+  The stored `sce_module/libc.prx` (ftpsrv keeps it unwrapped) has no readable code: its text is zeros.
+- A log line (`fprintf` + `fflush` to stderr) in Dawn's `AddNullTerminatedString` just before the copy, put in to
+  see the arguments, made the abort go away: the arguments are sane (src `a29029f` in the eboot's rodata, 18
+  bytes, dst on the heap, 19 bytes allocated), and the menu opens, changes settings and closes. So it is not the
+  arguments: timing (another thread in Dawn at once?) or something `memmove` checks besides them.
+- The game on the console (PPSA99203) is that build: the line is a TEMPORARY edit of
+  `PS5_Dawn/src/src/dawn/native/Commands.cpp` (not in `patches/dawn`); it writes about 60 lines a second to the
+  launch log while the menu is open. Next: catch it in the debugger (ps5debug: a breakpoint at the call,
+  `0x92780c2` in the old build) and look at the registers and the other threads; then a real fix, and the line
+  goes.
