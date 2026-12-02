@@ -143,6 +143,8 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   own mix). The perf line adds `N short grains` (output found too little).
 - Console (R2_AUDIO_LOG=1, 2.5 min): 0 gaps, 0 dropped, 0 short grains in every perf line, queue steady 38-48 ms
   (avg 50), ratio 1.0000. Owner: "Ficou muito boa a implementação". Host tests 30/30.
+- PR #4 (https://github.com/renan-marcel/mgs-snakes-ps5/pull/4) merged into main by the owner's call (merge commit
+  e9ee59a). r2_env.txt on the console back to a comment only.
 
 ## Next
 
