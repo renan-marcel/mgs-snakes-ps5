@@ -100,25 +100,38 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   100 ms cap; copy into the swapchain image; 5 s report `display: N shown, 0 made, late, dropped, step`),
   `pacing.cpp` `presentTimes` (pure, host tested, for Task 3). `R2_DISPLAY_THREAD=0` in the title folder's
   `r2_env.txt` = the old direct present. Console A/B in Dock: same fps with and without (A 30.7-54, B 37-58).
-- Found: Dock in play drops to 30-45 fps on r2vk because the game thread saturates (82-91 % busy at 7-10k
-  draws/frame); Dawn was 61 % at ~4.9k (M1 Task 7). Proposed next: profile and cut r2vk's per-draw CPU cost
-  (recording under the big lock, descriptor/bind work per draw) before M2 Task 3; frame generation does not fix
-  game-logic frames lost to CPU.
-- WSL now runs with 12 processors (`.wslconfig`, backup `.wslconfig.bak`); its mirrored networking fails to start
-  (0x8007054f, falls back to no network): builds need no network; reboot Windows if a download is needed.
+- Task 3 done (5a876fe): own MIT compute passes `ps5/r2vk/fg/` (copy, quarter luma, 16 px block flow, 3x3 vector
+  median, synth with still/agreement tests, nearer-frame fallback, scene cut > 0.10), `framegen.h/.cpp`
+  (`R2_FG_SELFTEST=1`: shift 4 px error 0.0025, cut ok). The GPL-3.0 reference shaders in PS5_Longshot_Plus are NOT
+  used. Made frames are skipped when a newer game frame waits (the game never waits for them).
+- r2vk CPU cost (owner: "busque formas de optimizar estas pequenas alocações"; ledger
+  `.superpowers/sdd/2026-12-02-r2vk-performance/progress.md`): `R2_VK_PROFILE=1` in r2_env.txt = per-call profile
+  (gen-dispatch.py, 1 call in 16 timed) + big lock waits. The port's heap (ps5platform/heap.h, dlmalloc mspaces,
+  locked) serves every malloc, so per-draw allocations were removed instead of adding an allocator: render passes
+  record plain `RenderCmd` entries + an `extra` word array, pass uses gathered once per pass, keep list without
+  repeats; the display thread polls the GPU instead of waiting under the big lock. Dock: r2vk 59.6 fps (was 30-45),
+  owner: both engines locked at 60.
+- 120 Hz output (owner: "com Frame generation ligado permitir selecionar FPS acima de 60"): PERFORMANCE > Frame
+  rate offers the display's rates (r2vkDisplayRates) only on r2vk with frame generation on; saved in `fps`; the game
+  stays at 60 (appliedFps untouched). The display thread switches the TV mode live (`WGPUSurfaceImpl::changeRate`,
+  old mode back on failure). Console: 1920x1080 at 119.88 Hz, 600 shown / 300 made per 5 s, 0 late; owner:
+  "Ficou perfeito". At 120 Hz 3x/4x act as 2x (one line between game frames). Host tests 27/27.
 
 ## Next
 
-- **Task 8 (M1c)**: play the scene list (title, intro cutscene, Dock, codec, item/weapon menus, radar, first person,
-  pause, the port's menu over the game); fix what draws wrong; internal resolution ×10 and menu ×10 with memory
-  back within 2 MiB; no `r2vk: unimplemented` in any log.
-- **Task 9 (M1d)**: `ps5/tools/compare.py`, screenshots on both engines (≥ 40 dB PSNR), 60 s Dock frame rate equal;
-  with the owner's OK flip the default to `vulkan`.
-- Then the final whole-branch review, and the M2 plan (frame generation, display thread, pacing; Display rows
-  `frame_generation`, `frame_pacing`, `sharpness`) and M3 (FSR 3.1: jitter, motion vectors, `upscaler`,
-  `render_resolution`).
+- **M2 Task 4**: `multiplier(mode, gameIntervalMs, displayHz, gapMs, menuOpen, memoryLow)` pure + host test
+  (`test_multiplier.cpp`); Auto picks from the display rate; pauses/loading show no ghost; frame generation off when
+  memory is low.
+- **M2 Task 5**: sharpness (RCAS-style pass after synth, the Sharpness row works; today it only saves).
+- **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.
+- Then the performance validation the owner asked for (Dock, r2vk vs Dawn, profile off), the whole-branch review,
+  and M3 (FSR 3.1).
+- Possible: 120 Hz at 1440p/4K (the display offers 119.88 Hz there too; the surface is 1080p today).
 
 ## Open issues
+
+- Loading save-state slot 1 ("Create + L1") ends in FATAL guest read of 00000000 (likely a state from another build).
+- r2_env.txt on the console holds `R2_VK_PROFILE=1`: remove it for normal play/measurements.
 
 - 4x MSAA on r2vk: game thread 80–87% busy, frames lost (Dock); Dawn at 4x not measured.
 - Resize without leak (Review Focus 5 / Task 8 Step 3): internal resolution x10 not measured yet.
