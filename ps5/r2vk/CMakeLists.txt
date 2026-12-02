@@ -11,12 +11,17 @@ set(R2VK_WEBGPU_H "${dawn_BINARY_DIR}/gen/include/dawn/webgpu.h")
 set(R2VK_STUBS_CPP "${CMAKE_CURRENT_BINARY_DIR}/stubs.gen.cpp")
 
 add_library(r2vk STATIC
+    binding.cpp
     copies.cpp
     core.cpp
     encoder.cpp
     formats.cpp
     instance.cpp
+    keys.cpp
     objects.cpp
+    pass.cpp
+    pipeline.cpp
+    pools.cpp
     queue.cpp
     resources.cpp
     staging.cpp
@@ -24,7 +29,8 @@ add_library(r2vk STATIC
     texture.cpp
     tracker.cpp
     vk.cpp
-    vma.cpp)
+    vma.cpp
+    wgsl.cpp)
 # R2VK_STUBS OFF: no stubs, so the link names every function still missing (how api.txt was measured)
 option(R2VK_STUBS "r2vk: stub the webgpu.h functions not implemented yet" ON)
 if(R2VK_STUBS)

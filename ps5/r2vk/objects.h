@@ -27,9 +27,11 @@
 #include <webgpu/webgpu.h>
 
 #include "formats.h"
+#include "pools.h"
 #include "staging.h"
 #include "tracker.h"
 #include "vk.h"
+#include "wgsl.h"
 
 typedef struct VmaAllocator_T* VmaAllocator;
 typedef struct VmaAllocation_T* VmaAllocation;
@@ -113,6 +115,7 @@ struct WGPUAdapterImpl : r2vk::RefCounted {
 
 struct WGPUSurfaceImpl;
 struct WGPUSamplerImpl;
+struct WGPURenderPipelineImpl;
 
 struct WGPUDeviceImpl : r2vk::RefCounted {
     WGPUInstanceImpl* instance = nullptr;
@@ -153,6 +156,15 @@ struct WGPUDeviceImpl : r2vk::RefCounted {
     VkBuffer staging = VK_NULL_HANDLE;
     VmaAllocation stagingAllocation = nullptr;
     uint8_t* stagingData = nullptr;
+
+    // Descriptor sets: pools (pools.h) and their Vulkan pools, one per PoolSet index
+    r2vk::PoolSet pools{64};
+    std::vector<VkDescriptorPool> descriptorPools;
+    // Pipelines: the Vulkan cache (saved to $R2_USER_DIR/r2vk-pipelines.bin), equal descriptors share one
+    VkPipelineCache pipelineCache = VK_NULL_HANDLE;
+    size_t pipelineCacheSaved = 0;
+    double pipelineCacheTime = 0;
+    std::unordered_map<uint64_t, r2vk::Ref<WGPURenderPipelineImpl>> renderPipelines;
 
     // Samplers by descriptor (Aurora asks for the same few again and again)
     std::unordered_map<std::string, r2vk::Ref<WGPUSamplerImpl>> samplers;
@@ -236,6 +248,69 @@ struct WGPUSurfaceImpl : r2vk::RefCounted {
     ~WGPUSurfaceImpl() override;
 };
 
+// --- binding and pipelines -------------------------------------------------------------------------------------
+
+struct WGPUBindGroupLayoutImpl : r2vk::RefCounted {
+    WGPUDeviceImpl* device = nullptr;
+    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+    struct Entry {
+        uint32_t binding;
+        VkDescriptorType type;
+        r2vk::Use use;       // what a bound resource is used as (barriers)
+        bool dynamic;
+    };
+    std::vector<Entry> entries;  // by binding number
+    r2vk::SetCounts counts;
+    uint32_t dynamicCount = 0;
+    const Entry* find(uint32_t binding) const;
+    ~WGPUBindGroupLayoutImpl() override;
+};
+
+struct WGPUPipelineLayoutImpl : r2vk::RefCounted {
+    WGPUDeviceImpl* device = nullptr;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    std::vector<r2vk::Ref<WGPUBindGroupLayoutImpl>> groups;
+    uint32_t immediateSize = 0;  // the push constant range (all stages)
+    ~WGPUPipelineLayoutImpl() override;
+};
+
+struct WGPUBindGroupImpl : r2vk::RefCounted {
+    WGPUDeviceImpl* device = nullptr;
+    r2vk::Ref<WGPUBindGroupLayoutImpl> layout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    size_t pool = SIZE_MAX;
+    struct Resource {
+        WGPUBufferImpl* buffer;
+        WGPUTextureViewImpl* view;
+        r2vk::Use use;
+    };
+    std::vector<Resource> resources;                  // (for the barriers)
+    std::vector<r2vk::Ref<r2vk::RefCounted>> keep;    // what the set points at
+    // The barriers its resources need now (before the draws or dispatches that use the set)
+    void use(std::vector<VkImageMemoryBarrier2>& images, std::vector<VkBufferMemoryBarrier2>& buffers);
+    ~WGPUBindGroupImpl() override;
+};
+
+struct WGPUShaderModuleImpl : r2vk::RefCounted {
+    WGPUDeviceImpl* device = nullptr;
+    std::string label;
+    std::shared_ptr<r2vk::WgslModule> wgsl;  // (null: not WGSL)
+};
+
+struct WGPURenderPipelineImpl : r2vk::RefCounted {
+    WGPUDeviceImpl* device = nullptr;
+    VkPipeline pipeline = VK_NULL_HANDLE;  // (null: it failed; its draws are skipped)
+    r2vk::Ref<WGPUPipelineLayoutImpl> layout;
+    ~WGPURenderPipelineImpl() override;
+};
+
+struct WGPUComputePipelineImpl : r2vk::RefCounted {
+    WGPUDeviceImpl* device = nullptr;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    r2vk::Ref<WGPUPipelineLayoutImpl> layout;
+    ~WGPUComputePipelineImpl() override;
+};
+
 // --- recorded commands -----------------------------------------------------------------------------------------
 
 namespace r2vk {
@@ -255,13 +330,33 @@ struct DepthTarget {
     bool depthReadOnly, stencilReadOnly;
 };
 
-// A command inside a render or compute pass (filled in by the passes' tasks)
+// A command inside a render or compute pass
 using PassCmd = std::function<void(VkCommandBuffer)>;
+
+// What a pass has bound, while its commands are recorded into Vulkan: bind groups and immediates are sent at the
+// next draw or dispatch (WebGPU lets them come before the pipeline; Vulkan binds them against its layout)
+struct PassState {
+    VkPipelineBindPoint point = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    WGPUPipelineLayoutImpl* layout = nullptr;
+    bool pipelineOk = false;
+    struct Group {
+        WGPUBindGroupImpl* group = nullptr;
+        std::vector<uint32_t> offsets;
+        bool dirty = false;
+    };
+    Group groups[4];
+    uint8_t immediates[256] = {};
+    uint32_t immediateEnd = 0;  // bytes set so far
+    bool immediatesDirty = false;
+    void reset(VkPipelineBindPoint bindPoint);
+    void flush(VkCommandBuffer cb);  // before a draw or dispatch
+};
 
 struct RenderPassCmd {
     std::vector<ColorTarget> colors;
     std::optional<DepthTarget> depth;
     std::vector<PassCmd> cmds;
+    PassState state;
     // Uses inside the pass (textures sampled, buffers read): barriers before the pass begins
     std::vector<std::function<void(std::vector<VkImageMemoryBarrier2>&, std::vector<VkBufferMemoryBarrier2>&)>> uses;
 };
@@ -291,6 +386,12 @@ struct WGPUCommandBufferImpl : r2vk::RefCounted {
 struct WGPURenderPassEncoderImpl : r2vk::RefCounted {
     r2vk::Ref<WGPUCommandEncoderImpl> encoder;
     std::shared_ptr<r2vk::RenderPassCmd> pass;
+    bool ended = false;
+};
+
+struct WGPUComputePassEncoderImpl : r2vk::RefCounted {
+    r2vk::Ref<WGPUCommandEncoderImpl> encoder;
+    std::shared_ptr<r2vk::PassState> state;
     bool ended = false;
 };
 
@@ -324,6 +425,10 @@ VkBufferImageCopy bufferImageRegion(VkDeviceSize bufferOffset, const WGPUTexelCo
                                     const WGPUTexelCopyTextureInfo& texture, const WGPUExtent3D& size);
 SubRange copyRange(const WGPUTexelCopyTextureInfo& texture, const WGPUExtent3D& size);
 uint64_t requiredBytes(const WGPUTexelCopyBufferLayout& layout, WGPUTextureFormat format, const WGPUExtent3D& size);
+
+// The Vulkan pipeline cache: read at device creation, written when it grew (every 60 s from Submit, and at the end)
+void loadPipelineCache(WGPUDeviceImpl* device);
+void savePipelineCache(WGPUDeviceImpl* device, bool force);
 
 // Usage and format conversions
 VkImageUsageFlags imageUsage(WGPUTextureUsage usage, WGPUTextureFormat format);

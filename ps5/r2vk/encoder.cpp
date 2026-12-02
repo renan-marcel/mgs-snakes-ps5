@@ -102,6 +102,15 @@ void recordRenderPass(VkCommandBuffer cb, RenderPassCmd& pass) {
     info.pDepthAttachment = hasDepth ? &depth : nullptr;
     info.pStencilAttachment = hasStencil ? &stencil : nullptr;
     vk::CmdBeginRendering(cb, &info);
+    // WebGPU's defaults at the start of a pass: the whole target, blend constant 0, stencil reference 0
+    pass.state.reset(VK_PIPELINE_BIND_POINT_GRAPHICS);
+    const VkViewport viewport{0, float(extent.height), float(extent.width), -float(extent.height), 0.0f, 1.0f};
+    vk::CmdSetViewport(cb, 0, 1, &viewport);
+    const VkRect2D scissor{{0, 0}, extent};
+    vk::CmdSetScissor(cb, 0, 1, &scissor);
+    const float zero[4] = {0, 0, 0, 0};
+    vk::CmdSetBlendConstants(cb, zero);
+    vk::CmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
     for (auto& cmd : pass.cmds) cmd(cb);
     vk::CmdEndRendering(cb);
 }

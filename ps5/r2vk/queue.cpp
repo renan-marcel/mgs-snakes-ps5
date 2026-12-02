@@ -1,6 +1,7 @@
 // r2vk: the queue: submissions (the encoders' lists recorded into Vulkan, in order), fences, work-done futures,
 // and writes (WriteBuffer, WriteTexture: the data into the upload ring now, the copy recorded first at the next
 // submission).
+#include <chrono>
 #include <cstring>
 
 #include "core.h"
@@ -189,6 +190,12 @@ void wgpuQueueSubmit(WGPUQueue queue, size_t commandCount, const WGPUCommandBuff
     }
     device->acquired.clear();
     device->inFlight.push_back(std::move(flight));
+    const double now = double(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::steady_clock::now().time_since_epoch()).count()) / 1000.0;
+    if (now - device->pipelineCacheTime >= 60.0) {
+        device->pipelineCacheTime = now;
+        savePipelineCache(device, false);
+    }
 }
 
 WGPUFuture wgpuQueueOnSubmittedWorkDone(WGPUQueue queue, WGPUQueueWorkDoneCallbackInfo callbackInfo) {
