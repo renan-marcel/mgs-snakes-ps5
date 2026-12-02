@@ -29,6 +29,9 @@
 #include "hotkeys.h"
 #include "runtime.h"
 #include "settings.h"
+#ifdef __PROSPERO__
+#include "../../ps5/game/ps5_controls.h"
+#endif
 
 namespace rt::input {
 
@@ -291,6 +294,18 @@ void setUpControllers() {  // JoystickAccess held
         const auto target = aurora::pad::ProfileTarget::controller(src);
         const aurora::pad::Profile* prof = src ? aurora::pad::profile(target) : nullptr;
         s_curveTriggers[port] = prof && prof->settings.emulateTriggers;
+#ifdef __PROSPERO__
+        {  // the DualSense's bindings from settings.ini (ps5/game/ps5_controls.cpp): on a new controller and on a change
+            static aurora::input::SourceId applied[4] = {};
+            static unsigned appliedGen[4] = {};
+            const unsigned gen = ps5::controls::generation();
+            if (src && (applied[port] != src || appliedGen[port] != gen)) {
+                if (port == 0) ps5::controls::apply(src);  // (port 1's controller: the DualSense of the user who started the title)
+                applied[port] = src;
+                appliedGen[port] = gen;
+            }
+        }
+#endif
         if (!src || std::find(s_done.begin(), s_done.end(), src) != s_done.end()) continue;
         s_done.push_back(src);
         aurora::pad::ProfileSettings s = prof ? prof->settings : aurora::pad::ProfileSettings{};
@@ -1196,6 +1211,17 @@ void poll() {
         PADRead(st);
 #ifdef __PROSPERO__
         ps5TriggerClicks(st);  // the L / R clicks with hysteresis (above)
+        {  // the port's menu chord (touch pad + Options) is not the game's: no START from Options while the touch pad is
+           // held, until Options is let go (the DualSense reference: the menu's chord never reaches the game)
+            static bool chord = false;
+            const auto src = aurora::pad::port_controller(0);
+            SDL_Gamepad* g = src ? SDL_GetGamepadFromID(aurora::input::gamepad_for_source(src)) : nullptr;
+            const bool back = g && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK);
+            const bool start = g && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_START);
+            if (back && start) chord = true;
+            if (!start) chord = false;
+            if (chord || back) st[0].button = u16(st[0].button & ~PAD_BUTTON_START);
+        }
 #endif
         readPhysical();
         if (s_curveTriggers[0] && st[0].err == PAD_ERR_NONE) {  // (the test's log: after the curve)

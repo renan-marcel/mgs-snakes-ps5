@@ -129,41 +129,35 @@ ps5/tools/deploy.sh && ps5/tools/run.sh starter   # needs PS5_Vulkan/.env with t
 - A launch closed 0.8 s in (log cut mid-line, no exit line, no crash record) just before: the owner opening the
   title twice, not a fault.
 
-## DualSense on the PS5 (2026-12-01)
+## DualSense controls (2026-12-02)
 
-Default profile (`button_layout=gamecube`, the PS5's default; `mgs2`, the Master Collection layout, stays on the
-Controls page). The GameCube buttons by position (`patches/aurora/0061`: a PS5-type controller takes Aurora's Xbox
-table, by position, not its standard one, by label):
+Rebuilt after the DualSense reference (PS5 Longshot Plus): bindings by position, face-button presets, the menu on a
+chord. `ps5/game/ps5_controls.cpp` holds them; every change is behind `__PROSPERO__`.
 
-| GameCube | DualSense |
+| GameCube | DualSense (default: Nintendo preset) |
 |---|---|
-| A / B / X / Y | ✕ / □ / ○ / △ |
-| Z | R1 |
-| L, R analog | L2, R2 travel |
-| L, R digital | L2, R2 at 95% or more, released at 90% or less (hysteresis, per trigger and port) |
+| A / B / X / Y | ○ / ✕ / △ / □ |
+| L / R (click and full analog) | L1 / R1 |
+| Z | R2 (past 8000 / 32767 of its travel) |
 | START | Options |
-| Control Stick / C Stick | left / right stick |
-| +Control Pad | d-pad |
-| (the port's menu) | touch pad click = Back; Back + Start in play, Back alone elsewhere |
+| Control Stick / C Stick / +Control Pad | left stick / right stick / d-pad |
+| (free) | L2, L3 / R3 (Lower weapon), touch pad |
+| the port's menu | touch pad click (alone, or with Options); Options does not reach the game during the chord |
 
-The input's path: scePad (platform.c `pad_poll`, `pad_motion`; sticks and triggers 0..255) → the SDL virtual
-gamepad (`ps5/game/ps5_pad.cpp`: sticks -32767..32767, triggers -32768..32767, which SDL reads as 0..1; gyro,
-accelerometer, two-finger touch pad; everything at rest while the DualSense is gone) → Aurora's bindings (the GC
-buttons, sticks, analog L/R; its stick dead zone off, input.cpp `setUpControllers`) → input.cpp `poll`: the L/R
-clicks with hysteresis (`ps5TriggerClicks`, the one place they are decided), the sticks' dead zone and curve
-(`shape`), the triggers' analog curve (`curvePort`), the button layout (`mgs2Layout`, off with gamecube) → the
-game's PADRead. Button prompts follow Aurora's bindings (gfx/button_icons.cpp): GameCube X shows ○.
-
-Trigger thresholds: 95% on / 90% off as asked; the DualSense's travel reported on the console is logged ("trigger's
-travel reaches ...%") with every click on/off (the first 32), to check them against the real range.
-
-Not done (future work): the alternative profile with dedicated clicks (L1 → L digital, R1 → R digital, touch pad
-click → Z). The touch pad's click is the port's only button for its menu on the console (the Create button is the
-system's), so giving it to Z needs the menu moved first (e.g. Back + Start everywhere, or a long press); the
-profile itself would be a third `button_layout` value applied in `ps5TriggerClicks` / `mgs2Layout`.
-
-Checked so far: builds and links (PS5); desktop builds unchanged by construction (every change behind `__PROSPERO__`,
-not built here: no clang-cl on this PC). On the console before this change: menus navigated, the game started,
-Options paused (owner, 2026-12-01). To check on the console with this build: ✕/□/○/△ as A/B/X/Y, R1 as Z, both
-sticks and the d-pad with diagonals, L2/R2 at rest / partial / full / back to 90-95% / released, both at once,
-disconnecting the DualSense while a trigger is held and reconnecting it.
+- Presets (Controls > Controller layout) change the face buttons only: Nintendo (above), Xbox / PC (A ✕, B ○, X □,
+  Y △), Swap face (A ✕, B ○, X △, Y □); any button set by hand (Controls > GameCube buttons) makes it Custom.
+- Saved in settings.ini as `pad_a` .. `pad_start` = a position number that never changes: 0 cross, 1 circle,
+  2 square, 3 triangle, 4 touch pad, 6 options, 7 L3, 8 R3, 9 L1, 10 R1, 15 L2, 16 R2, -1 none.
+- input.cpp `setUpControllers` writes them into Aurora's profile of port 1's controller on each new controller and
+  each change, over whatever Aurora had saved (an old profile no longer decides anything).
+- The port's menu confirms with the button bound to A, goes back with B's, clears with Y's; L1 / R1 tabs; d-pad rows.
+- No MGS2 layout, keyboard or touch rows on the PS5 (`button_layout` is always `gamecube` there).
+- `ps5_pad.cpp`'s virtual gamepad lists every button from SOUTH to DPAD_RIGHT, GUIDE included though it never fires:
+  SDL numbers a virtual joystick's buttons in the mask's order, and with GUIDE left out every later button arrived one
+  off (Options as L3, L1 as R1, R1 as d-pad up - the "wrong inputs" before this change; logged 2026-12-02).
+- The rest of the console layer already matched the reference (0.12 stick dead zone, rumble mode 2, the touch pad's
+  click as Back, Options as Start, intercepted samples dropped).
+- Open question: two sessions with the menu on the chord only aborted in Dawn (`AddNullTerminatedString` <-
+  `aurora::imgui::render`, the allocation check) on the menu's first frame; with the touch pad alone toggling too, two
+  sessions opened it by chord and by touch pad without a fault. Not explained; watch for it.
+- `ps5TriggerClicks` (95% on / 90% off) still applies when L or R is bound to L2 / R2 by hand.

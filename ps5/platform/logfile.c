@@ -100,7 +100,11 @@ logfile_open_launch(const char *title_id, const char *prefix, int keep)
    /* stderr becomes the file (platform_init had made it a klog stream nobody here can read) */
    if (!freopen(g_path, "a", stderr))
       return errno;
-   setvbuf(stderr, NULL, _IONBF, 0);
+   /* Line-buffered: a line is one write. Unbuffered, the title's libc writes a line a few bytes at a
+      time, and each write to /data costs about a millisecond: a 2 KB line (the settings) held the
+      writer - and every thread waiting on rt::logf's lock, the menu's frame among them - for 2.7 s. */
+   static char buffer[16384];
+   setvbuf(stderr, buffer, _IOLBF, sizeof buffer);
    g_to_stderr = 1;
    g_start = now_seconds();
    atexit(on_exit_line);

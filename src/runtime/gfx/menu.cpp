@@ -62,6 +62,9 @@
 #include "../savestate.h"
 #include "../cheat_list.h"
 #include "../settings.h"
+#ifdef __PROSPERO__
+#include "../../../ps5/game/ps5_controls.h"
+#endif
 
 namespace rt::gfx {
 namespace {
@@ -265,6 +268,9 @@ SDL_GamepadType s_padType = SDL_GAMEPAD_TYPE_UNKNOWN;
 bool s_padPsPressed = false;
 const char* padName(const char* xbox, const char* ps) { return input::isPlayStation(s_padType) ? ps : xbox; }
 const char* padBackName(bool upper = true) {  // the Back button's name on the controller
+#ifdef __PROSPERO__
+    return upper ? "TOUCH PAD" : "Touch pad";  // (PS5: the touch pad's click is Back; the Create button is the system's)
+#endif
     return s_padType == SDL_GAMEPAD_TYPE_PS5 ? (upper ? "CREATE" : "Create")
          : s_padType == SDL_GAMEPAD_TYPE_PS4 ? (upper ? "SHARE" : "Share")
          : s_padType == SDL_GAMEPAD_TYPE_PS3 ? (upper ? "SELECT" : "Select")
@@ -303,9 +309,16 @@ void readPads(bool held[NavCount]) {
         mine[NavDown] = btn(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || (vertical && ly > kDead);
         mine[NavLeft] = btn(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || (!vertical && lx < -kDead);
         mine[NavRight] = btn(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || (!vertical && lx > kDead);
+#ifdef __PROSPERO__
+        // PS5: confirm on the button bound to the game's A, back on B's, clear on Y's (ps5/game/ps5_controls.h)
+        mine[NavAccept] = ps5::controls::held(g, ps5::controls::GcA);
+        mine[NavBack] = ps5::controls::held(g, ps5::controls::GcB);
+        mine[NavClear] = ps5::controls::held(g, ps5::controls::GcY);
+#else
         mine[NavAccept] = btn(SDL_GAMEPAD_BUTTON_SOUTH);
         mine[NavBack] = btn(SDL_GAMEPAD_BUTTON_EAST);
         mine[NavClear] = btn(SDL_GAMEPAD_BUTTON_WEST);
+#endif
         mine[NavPrevTab] = btn(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
         mine[NavNextTab] = btn(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         mine[NavStart] = btn(SDL_GAMEPAD_BUTTON_START);  // (the launcher: start the game)
@@ -1343,6 +1356,18 @@ void pageDisplay(settings::Settings& s) {
         s_changed = s_display = true;
     if (toggleRow("HUD at screen edges", s.hudEdges, "Widescreen: the radar and other HUD pieces sit at the edges of the screen."))
         s_changed = true;
+    {
+        static const int kScales[] = {100, 125, 150};
+        static const char* const kNames[] = {"NORMAL", "LARGE", "EXTRA LARGE"};
+        const bool sel = rowBegin("Menu size", "How big this menu's tabs, rows and descriptions are (bigger: easier to read from across the room).");
+        int cur = 0;
+        while (cur < 2 && kScales[cur] < s.menuScale) cur++;
+        const int next = choiceStep(cur, 3, selector("menu_scale", kNames[cur], cur > 0, cur < 2, sel), sel);
+        if (next != cur) {
+            s.menuScale = kScales[next];
+            s_changed = true;
+        }
+    }
     if (toggleRow("Fill menu backgrounds", s.tileMenus,
                   "Widescreen: the menus' panel backgrounds repeat into the sides of the screen."))
         s_changed = true;
@@ -2716,6 +2741,58 @@ void pageTouch() {
     }
 }
 
+#ifdef __PROSPERO__
+// PS5: the DualSense's layout (the face buttons' presets) and each GameCube button's DualSense button
+// (ps5/game/ps5_controls.h; settings.ini pad_<button>)
+void ps5LayoutRow() {
+    namespace pc = ps5::controls;
+    settings::Settings& st = settings::get();
+    const bool sel = rowBegin("Controller layout",
+                              "The face buttons. Nintendo: the GameCube's A on circle, B on cross, X on triangle, Y on square. "
+                              "Xbox / PC: A cross, B circle, X square, Y triangle. Swap face: A cross, B circle, X triangle, "
+                              "Y square. Custom: set button by button below. This menu confirms with A's button and goes back "
+                              "with B's.");
+    const int cur = pc::presetOf(st.padBind);
+    // (Custom is shown, not picked: left / right from it goes to the presets)
+    const int shown = cur == pc::PresetCustom ? pc::PresetCustom : cur;
+    const int last = pc::PresetSwapFace;
+    const bool custom = shown == pc::PresetCustom;
+    int step = selector("ps5layout", pc::presetName(shown), custom || shown > 0, custom || shown < last, sel) + (sel ? s_in.dx : 0);
+    const bool round = sel && s_in.accept;  // (A goes round, as the other choices)
+    if (!step && !round) return;
+    int next = custom ? (step < 0 ? last : 0) : round ? (shown + 1) % (last + 1) : std::clamp(shown + step, 0, last);
+    if (next == shown) return;
+    pc::applyPreset(next, st.padBind);
+    pc::changed();
+    s_changed = true;
+}
+void ps5ButtonRows() {
+    namespace pc = ps5::controls;
+    settings::Settings& st = settings::get();
+    heading("GAMECUBE BUTTONS");
+    int count = 0;
+    const int* list = pc::choices(count);
+    for (int gc = 0; gc < pc::GcCount; gc++) {
+        ImGui::PushID(200 + gc);
+        const std::string label = std::string("GameCube ") + pc::gcName(gc);
+        const bool sel = rowBegin(label.c_str(), "The DualSense button for it (left / right). Two GameCube buttons can share one.");
+        int cur = 0;
+        while (cur < count && list[cur] != st.padBind[gc]) cur++;
+        if (cur == count) cur = count - 1;  // (an unknown number: shown as none)
+        const int next = choiceStep(cur, count, selector("bind", pc::posName(list[cur]), cur > 0, cur < count - 1, sel), sel);
+        if (next != cur) {
+            st.padBind[gc] = list[next];
+            pc::changed();
+            s_changed = true;
+        }
+        ImGui::PopID();
+    }
+    infoRow("+Control Pad", "D-PAD", "The d-pad.", kText);
+    infoRow("Control Stick / C Stick", "LEFT STICK / RIGHT STICK", "The sticks.", kText);
+    infoRow("This menu", "TOUCH PAD", "Click the touch pad (or touch pad + Options) to open or close this menu.", kText);
+}
+#endif
+
 void pageControls() {
     const auto rows = controlRows();
     finishCapture(rows);
@@ -2735,6 +2812,10 @@ void pageControls() {
     s_hotkeyWasCapturing = hotkeys::capturing();
     if (touchScreen()) pageTouch();
     heading("BUTTON LAYOUT");
+#ifdef __PROSPERO__
+    ps5LayoutRow();
+    s_padDevice = true;  // (PS5: the DualSense only)
+#else
     {
         settings::Settings& st = settings::get();
         const bool sel = rowBegin("Controller layout",
@@ -2751,6 +2832,7 @@ void pageControls() {
             s_changed = true;
         }
     }
+#endif
     {
         settings::Settings& st = settings::get();
         const bool sel = rowBegin("Lower weapon",
@@ -2766,6 +2848,7 @@ void pageControls() {
             s_changed = true;
         }
     }
+#ifndef __PROSPERO__
     {
         settings::Settings& st = settings::get();
         const bool sel = rowBegin("Keyboard layout",
@@ -2792,6 +2875,7 @@ void pageControls() {
                    "flips the mouse's up and down too.",
                    25, 400, 5))
         s_changed = true;
+#endif
     heading("CONTROL STICK");
     {
         settings::Settings& st = settings::get();
@@ -2932,6 +3016,20 @@ void pageControls() {
                     keySave.c_str(), keyLoad.c_str());
         ImGui::PopStyleColor();
     }
+#ifdef __PROSPERO__
+    heading("DUALSENSE");
+    if (buttonRow("Reset to defaults", "RESET", "Puts back the original buttons (Nintendo layout, L1 / R1 as L / R, R2 as Z) and hotkeys.")) {
+        ps5::controls::defaults(settings::get().padBind);
+        ps5::controls::changed();
+        s_changed = true;
+        hotkeys::resetDefaults(true);
+    }
+    if (!aurora::pad::port_controller(0)) {
+        ImGui::TextDisabled("No controller connected.");
+        return;
+    }
+    ps5ButtonRows();
+#else
     heading("INPUT DEVICE");
     {
         const bool sel = rowBegin("Remap", "Which device's bindings this page shows and changes.");
@@ -2957,6 +3055,7 @@ void pageControls() {
         const char* name = pad ? SDL_GetGamepadName(pad) : nullptr;
         ImGui::TextDisabled("%s", name ? name : "Controller");
     }
+#endif
     heading("HOTKEYS");
     static const char* const kHotkeyNames[settings::HkCount] = {"Save state", "Load state", "Next slot", "Previous slot",
                                                                 "Texture packs on / off", "Log marker"};
@@ -3003,6 +3102,9 @@ void pageControls() {
         for (const auto& [what, key] : keys) infoRow(what, key, help, kText);
         return;
     }
+#ifdef __PROSPERO__
+    return;  // (the GameCube buttons: ps5ButtonRows above)
+#endif
     heading("GAMECUBE CONTROLLER");
     for (int i = 0; i < int(rows.size()); i++) {
         const ControlRow& row = rows[size_t(i)];
@@ -3181,18 +3283,32 @@ bool drawMenu(settings::Settings& s, float t) {
     const float helpY = footY - 40.f * s_ui;
     bg->AddLine(ImVec2(a.x + pad, helpY - 12.f * s_ui), ImVec2(b.x - pad, helpY - 12.f * s_ui), alpha(kGold, 50), 1.f);
     // (a PlayStation controller's buttons by their names: cross, circle, square, L1 / R1, ...)
+#ifdef __PROSPERO__
+    const int* binds = settings::get().padBind;  // (PS5: the buttons bound to the game's A / B / Y)
+    const std::string accept = ps5::controls::posName(binds[ps5::controls::GcA]),
+                      back = ps5::controls::posName(binds[ps5::controls::GcB]),
+                      clear = ps5::controls::posName(binds[ps5::controls::GcY]);
+#else
     const std::string accept = padName("A", "CROSS"), back = padName("B", "CIRCLE"), clear = padName("X", "SQUARE");
+#endif
     std::string hint = s_usingPad ? std::string(padName("LB / RB", "L1 / R1")) + "  TABS      D-PAD / STICK  MOVE, CHANGE      " + accept + "  SELECT"
                                   : "Q / E  TABS      ARROWS  MOVE, CHANGE      ENTER  SELECT";
     if (s_section == Controls) hint += s_usingPad ? "      " + clear + "  CLEAR" : "      DEL  CLEAR";
     if (s_launcher) hint += s_usingPad ? std::string("      ") + padStartName() + "  LAUNCH" : "";
+#ifdef __PROSPERO__
+    else hint += "      " + back + " / TOUCH PAD  CLOSE";
+#else
     else hint += s_usingPad ? "      " + back + " / " + padBackName() + "  CLOSE" : "      ESC / F1  CLOSE";
+#endif
     if (s_browsing && s_section == s_browseSection)
         hint = s_usingPad ? "D-PAD / STICK  MOVE      " + accept + "  OPEN, SELECT      " + clear + "  PARENT FOLDER      " + back + "  BACK"
                           : "ARROWS  MOVE      ENTER  OPEN, SELECT      BACKSPACE  PARENT FOLDER      ESC  BACK";
     drawText(bg, s_font, 16.f * s_ui, ImVec2(a.x + pad, footY), kDim, hint.c_str(), 2.f * s_ui);
 
-    // the interactive part: an invisible window over the panel body
+    // the interactive part: an invisible window over the panel body. Its tabs, rows and the
+    // description below take the Menu size setting (the frame, title and footer keep theirs).
+    const float frameUi = s_ui;
+    s_ui *= float(s.menuScale) / 100.f;
     const float top = headerBottom;
     ImGui::SetNextWindowPos(ImVec2(a.x + pad, top), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(w - 2.f * pad, helpY - 24.f * s_ui - top), ImGuiCond_Always);
@@ -3241,6 +3357,7 @@ bool drawMenu(settings::Settings& s, float t) {
         if (s_display) applyDisplaySettings();
     }
     ImGui::End();
+    s_ui = frameUi * std::min(float(s.menuScale) / 100.f, 1.25f);  // (the description: at most large, or two lines reach the footer)
     if (s_help) {
         // one line, smaller where it is long; two lines (split at the space nearest the middle)
         // where it would get too small
@@ -3265,6 +3382,7 @@ bool drawMenu(settings::Settings& s, float t) {
             drawText(bg, s_font, px, ImVec2(a.x + pad, helpY + px * 0.6f), alpha(kHolo, 220), l2.c_str(), tr);
         }
     }
+    s_ui = frameUi;
     s_focus = false;
     if (s_captureRow < 0 && s_navBackTb && tbNow() >= s_navBackTb) s_navBackTb = 0;
     return true;
@@ -3656,6 +3774,7 @@ void menuEvent(const void* p) {
                (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
         s_backChord = true;
     } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
+        // (PS5: the touch pad's click alone too, as well as touch pad + Options; tested on the console 2026-12-02)
         const bool toggle = s_backDown && !s_backChord && (!automatedRun() || getenv("R2_HOTKEY_TEST"));
         s_backDown = false;
         // the MGS2 button layout in play: View is the codec, as in Metal Gear Solid 2 (input.cpp)
