@@ -22,7 +22,7 @@ its sources), so it links next to Dawn without clashing. Aurora, ImGui's backend
 - `R2_PS5_ENGINE` gains a third value `both` (the new default once Task 4 passes); `dawn` and `vulkan` keep building a
   single-engine eboot exactly as today.
 - The choice takes effect at the next start (like Anti-aliasing): Aurora makes one device per run.
-- Default `gfx_engine=dawn` until M1d flips it (plan M1 Task 9).
+- Default `gfx_engine=r2vk` (the owner made r2vk the PS5 default on 2026-12-02).
 
 ## Review Focus
 
@@ -91,7 +91,7 @@ its sources), so it links next to Dawn without clashing. Aurora, ImGui's backend
 
 ### Task 4: both engines by default, checks
 
-- [ ] **Step 1:** `R2_PS5_ENGINE` default → `both` (`gfx_engine` default stays `dawn`).
+- [ ] **Step 1:** `R2_PS5_ENGINE` default → `both` (`gfx_engine` default `r2vk`).
 - [ ] **Step 2:** Console: start-to-title time on Dawn in the `both` eboot vs the Dawn-only eboot (Review Focus 4);
   Dock 60 s on each engine: fps equal to the single-engine builds (±1%).
 - [ ] **Step 3:** Port notes section "Choosing the engine"; handoff; commit `PS5: both engines in one eboot, chosen in

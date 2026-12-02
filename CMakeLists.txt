@@ -34,11 +34,11 @@ set(AURORA_ENABLE_CARD OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_RMLUI OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
-# PS5: the WebGPU engine. dawn = Dawn (as every other platform); vulkan = r2vk (ps5/r2vk: our WebGPU subset on
-# Vulkan, docs/superpowers/specs/2026-12-02-ps5-vulkan-engine-design.md), linked in Dawn's place, Dawn still
-# configured for its headers and Tint. (patches/aurora/0062; desktop builds never see these.)
+# PS5: the WebGPU engine. vulkan = r2vk (ps5/r2vk: our WebGPU subset on Vulkan, linked in Dawn's place, Dawn still
+# configured for its headers and Tint; docs/superpowers/specs/2026-12-02-ps5-vulkan-engine-design.md), the default since
+# 2026-12-02 (the owner's call); dawn = Dawn, as every other platform. (patches/aurora/0062; desktop builds never see these.)
 if(PROSPERO)
-    set(R2_PS5_ENGINE dawn CACHE STRING "PS5 WebGPU engine: dawn | vulkan")
+    set(R2_PS5_ENGINE vulkan CACHE STRING "PS5 WebGPU engine: dawn | vulkan")
     set_property(CACHE R2_PS5_ENGINE PROPERTY STRINGS dawn vulkan)
     if(R2_PS5_ENGINE STREQUAL "vulkan")
         set(AURORA_WEBGPU_TARGET r2vk CACHE STRING "" FORCE)

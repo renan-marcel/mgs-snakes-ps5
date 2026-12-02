@@ -66,7 +66,17 @@ Host tests: 15/15 after Task 7 (run after the console test).
   blend constant 0; stencil reference 0).
 - Descriptor pools grow and stay (about 2 MiB after 10000 sets).
 
-## In progress: Task 8 (not started)
+## Default engine
+
+**r2vk is the PS5 default since 2026-12-02 (the owner's call, before Task 9's comparison):** `R2_PS5_ENGINE` defaults
+to `vulkan`. `~/ps5-m3` stays a Dawn build (its CMake cache says `dawn`): it is Task 9's comparison build. Task 9 still
+does the screenshots, PSNR and 60 s fps comparison; only its "flip the default" step is done.
+
+Plans written and waiting for the owner's go: `docs/superpowers/plans/2026-12-02-ps5-engine-choice.md` (both engines in
+one eboot, Display row "Graphics engine", default r2vk) and `docs/superpowers/plans/2026-12-02-ps5-frame-generation-m2.md`
+(M2 rows Frame generation / Frame pacing / Sharpness; after Task 9).
+
+## In progress: Task 8 (owner testing)
 
 The console has the r2vk game build as PPSA99203 (Dawn build at `~/ps5-m3/dist/PPSA99203/eboot.bin`, with the temporary
 menu line). Next: the scene list, each scene "draws right / log clean" in `docs/ps5/port-notes.md`.
