@@ -1,9 +1,12 @@
-// PS5: the game's sound to the console's output. The runtime's audio (audio.cpp) stays SDL3's: on the console SDL
-// runs its dummy driver (SDL_AUDIO_DRIVER=dummy, 48 kHz stereo float: ps5_startup.cpp), which mixes at the pace
-// of real time and drops the result. Its postmix callback copies each mixed buffer, as 16-bit, into a ring; the
-// platform layer's output thread (sceAudioOut, 48 kHz stereo 16-bit, platform.c audio_start) plays from the ring.
-// Both run at 48 kHz in real time; the ring (about 170 ms) takes up the difference: when the output finds too
-// little it plays silence for the rest, when the mix finds the ring full it drops its oldest samples.
+// PS5: the game's sound to the console's output. The runtime's audio (audio.cpp) keeps its SDL3 audio stream, but on
+// the console the stream has no device: SDL's dummy driver paced its mixing with whole-millisecond sleeps (21 ms for
+// a 21.3 ms period, plus the oversleep), so it made sound at its own rate, not 48 kHz; the ring between it and the
+// console's output ran dry or overflowed every few hundred milliseconds, and each time clicked (the noise).
+// Now the platform layer's output thread (sceAudioOut, 48 kHz stereo 16-bit, platform.c audio_start) is the only
+// clock: it blocks on the hardware and, for each 256-frame grain, takes exactly that from the stream, which converts
+// the game's blocks (16-bit stereo, 32 or 48 kHz) to 48 kHz with SDL's resampler and applies the volume. audio.cpp's
+// cushion and drift correction (the stream's frequency ratio) work as on a real device; "playing" stands for the
+// device's pause state (audioPlay).
 #include <SDL3/SDL.h>
 
 #include <atomic>
@@ -17,61 +20,50 @@ namespace ps5 {
 
 namespace {
 
-constexpr int kFrames = 8192;  // stereo frames in the ring (170 ms at 48 kHz)
-int16_t s_ring[kFrames * 2];
-size_t s_read = 0, s_write = 0;  // frames, ever increasing
-std::mutex s_lock;
-std::atomic<uint64_t> s_underruns{0}, s_dropped{0};
-
-int16_t toS16(float v) {
-    const float c = v < -1.f ? -1.f : v > 1.f ? 1.f : v;
-    return int16_t(c * 32767.f);
-}
-
-// SDL's device thread: the mix of every stream, `buflen` bytes of the device's format (float, `spec` channels)
-void SDLCALL postmix(void*, const SDL_AudioSpec* spec, float* buffer, int buflen) {
-    const int channels = spec->channels;
-    const int frames = buflen / int(sizeof(float)) / channels;
-    std::lock_guard<std::mutex> g(s_lock);
-    for (int i = 0; i < frames; i++) {
-        if (s_write - s_read >= kFrames) {  // full: the oldest frame goes
-            s_read++;
-            s_dropped++;
-        }
-        int16_t* out = s_ring + (s_write % kFrames) * 2;
-        const float* in = buffer + size_t(i) * channels;
-        out[0] = toS16(in[0]);
-        out[1] = toS16(channels > 1 ? in[1] : in[0]);
-        s_write++;
-    }
-}
+std::mutex s_lock;  // the stream (audioAttach/audioDetach against the output thread)
+SDL_AudioStream* s_stream = nullptr;
+std::atomic<bool> s_playing{false};
+std::atomic<uint64_t> s_underruns{0};
+bool s_started = false;
 
 // The platform layer's output thread: `count` stereo frames, 16-bit
 void fill(int16_t* frames, int count, void*) {
-    std::lock_guard<std::mutex> g(s_lock);
-    int i = 0;
-    for (; i < count && s_read < s_write; i++, s_read++) memcpy(frames + i * 2, s_ring + (s_read % kFrames) * 2, 4);
-    if (i < count) {
-        memset(frames + i * 2, 0, size_t(count - i) * 4);
-        if (i) s_underruns++;  // (an empty ring before the game's first sound is not counted)
+    int got = 0;
+    if (s_playing.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> g(s_lock);
+        if (s_stream) {
+            const int bytes = SDL_GetAudioStreamData(s_stream, frames, count * 4);
+            if (bytes > 0) got = bytes / 4;
+        }
+        if (got < count) s_underruns++;  // audio.cpp sees the queue run dry and pauses until its cushion is back
     }
+    if (got < count) memset(frames + got * 2, 0, size_t(count - got) * 4);
 }
-
-bool s_started = false;
 
 }  // namespace
 
-// audio.cpp, once its stream is open on SDL's (dummy) device
-void audioAttach(SDL_AudioDeviceID device) {
+// audio.cpp, once its stream is made (48 kHz stereo 16-bit out): the output plays from it
+void audioAttach(SDL_AudioStream* stream) {
     if (!s_started) {
         s_started = audio_start(fill, nullptr);
-        rt::logf("ps5", "audio: %s", s_started ? "sceAudioOut, 48 kHz stereo 16-bit" : "the console's output could not be opened");
+        rt::logf("ps5", "audio: %s", s_started ? "sceAudioOut, 48 kHz stereo 16-bit, pulled from the game's stream"
+                                               : "the console's output could not be opened");
     }
-    if (!SDL_SetAudioPostmixCallback(device, postmix, nullptr))
-        rt::logf("ps5", "audio: SDL_SetAudioPostmixCallback: %s", SDL_GetError());
+    std::lock_guard<std::mutex> g(s_lock);
+    s_stream = stream;
+    s_playing = false;
 }
 
+// audio.cpp, before it destroys the stream
+void audioDetach() {
+    std::lock_guard<std::mutex> g(s_lock);
+    s_stream = nullptr;
+    s_playing = false;
+}
+
+// audio.cpp's pause/resume of the output (the cushion)
+void audioPlay(bool play) { s_playing.store(play, std::memory_order_release); }
+
 uint64_t audioUnderruns() { return s_underruns.load(); }
-uint64_t audioDropped() { return s_dropped.load(); }
 
 }  // namespace ps5

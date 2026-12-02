@@ -131,6 +131,19 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   `extern/aurora` local changes not included). Merged into main by the owner's call (merge commit a293f89) with
   M2 Task 6 still pending: Task 6 goes in a follow-up PR from this branch.
 
+## Done after PR #3: console audio (branch `ps5-audio`)
+
+- Owner: "o Audio que está com muito ruido ... ficar stereo com qualidade". Cause: SDL's dummy audio driver paced
+  its mix with whole-ms sleeps (21 ms for a 21.33 ms period, plus oversleep), so it made sound at its own rate; the
+  ring between it and sceAudioOut ran dry or overflowed every few hundred ms, each time a click.
+- Fix (`__PROSPERO__` only; desktop unchanged, Windows build checked): on the console `audio.cpp` makes an SDL
+  audio stream with no device (game 32/48 kHz -> 48 kHz stereo S16, SDL's resampler, volume as gain); the
+  sceAudioOut thread (`ps5_audio.cpp`) pulls exactly 256 frames per grain from it, so the console is the only clock.
+  The cushion and drift correction stay (pause/resume = `ps5::audioPlay`). Stereo forced on the console (the game's
+  own mix). The perf line adds `N short grains` (output found too little).
+- Console (R2_AUDIO_LOG=1, 2.5 min): 0 gaps, 0 dropped, 0 short grains in every perf line, queue steady 38-48 ms
+  (avg 50), ratio 1.0000. Owner: "Ficou muito boa a implementação". Host tests 30/30.
+
 ## Next
 
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.
