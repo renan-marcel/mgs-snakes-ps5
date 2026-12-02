@@ -113,6 +113,24 @@ ps5/tools/build.sh
 ps5/tools/deploy.sh && ps5/tools/run.sh starter   # needs PS5_Vulkan/.env with the console's address
 ```
 
+## How to build and deploy the game (2026-12-02)
+
+```sh
+# in WSL (Debian): configure once, then build; R2_PS5_BUILD picks another build folder (default ~/ps5-m3)
+ps5/tools/game.sh configure            # extra CMake arguments pass through, e.g. -DR2_PS5_ENGINE=vulkan
+ps5/tools/game.sh mgs_snakes           # -> $R2_PS5_BUILD/dist/PPSA99203/eboot.bin
+```
+
+```sh
+# from Git Bash on Windows (WSL has no network); PS5_HOST defaults to 192.168.1.177, FTP_PORT to 2121
+MSYS_NO_PATHCONV=1 python ps5/tools/upload.py //wsl.localhost/Debian/home/renan/ps5-m3/dist/PPSA99203/eboot.bin     /data/homebrew/PPSA99203/eboot.bin
+```
+
+- Without `MSYS_NO_PATHCONV=1` Git Bash turns `/data/...` into `C:/Program Files/Git/data/...`, and ftpsrv answers
+  `550 No such file or directory`.
+- The console's ftpsrv stores a signed eboot (SELF, `4f 15 3d 1d`) unwrapped as an ELF: a 181,718,141-byte upload
+  reads back as 182,828,160 bytes starting `7f 45 4c 46`. `upload.py` accepts that and says so.
+
 ## M4 on the console: running and memory (2026-12-01, 90 s at the title screen, no picture)
 
 - Alive throughout: 608-611 retraces every heartbeat (about 10.15 s apart): 60 Hz; game thread 5-6% busy at the
