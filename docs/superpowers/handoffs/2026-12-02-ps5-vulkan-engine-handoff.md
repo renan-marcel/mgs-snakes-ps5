@@ -1,0 +1,93 @@
+# Handoff: the PS5 Vulkan engine (r2vk)
+
+Updated at the end of every task. Last update: 2026-12-02, Task 6 in progress (Tasks 1–5 done).
+
+## What this is
+
+A PS5-only WebGPU implementation over Vulkan (RADV), "r2vk", that replaces Dawn on the console behind the CMake
+switch `R2_PS5_ENGINE` (`dawn` default, `vulkan`). Aurora (the GX emulation) keeps talking `webgpu_cpp.h`; on the
+PS5 with `vulkan` it links r2vk instead of Dawn. Windows and other platforms keep Dawn, unchanged. After parity
+(M1) come frame generation (M2) and FSR 3.1 (M3), with their Display rows on the PS5 only.
+
+- Design: `docs/superpowers/specs/2026-12-02-ps5-vulkan-engine-design.md`
+- Plan (M1 in detail, M2/M3 outline): `docs/superpowers/plans/2026-12-02-ps5-vulkan-engine-m1.md`
+- Ledger (per task results and rulings, git-ignored): `.superpowers/sdd/2026-12-02-ps5-vulkan-engine-m1/progress.md`
+- Branch: `ps5-vulkan-engine`
+
+## How to work (the owner's rules)
+
+- Never ship anything made from the game; desktop builds unchanged; PS5 code only behind `__PROSPERO__` / `PROSPERO`.
+- Build and deploy after each step. **Per task: console test first, the PC host tests only after it** (2026-12-02).
+- This file is rewritten at the end of every task.
+
+### Commands
+
+| What | Command (from Git Bash in the repository) |
+|---|---|
+| Build r2vk targets | `MSYS_NO_PATHCONV=1 wsl -d Debian bash -c 'cd /mnt/c/Users/Renan/Desktop/Longshot/mgs-snakes && R2_PS5_BUILD=$HOME/ps5-r2vk bash ps5/tools/game.sh r2vk_probe'` (or `mgs_snakes`) |
+| Build the Dawn game | same with `R2_PS5_BUILD=$HOME/ps5-m3 … mgs_snakes` |
+| Upload a file | `MSYS_NO_PATHCONV=1 python ps5/tools/upload.py //wsl.localhost/Debian/home/renan/<build>/dist/<TITLE>/eboot.bin /data/homebrew/<TITLE>/eboot.bin` |
+| Logs | `python ps5/tools/fetch-log.py 192.168.1.177 <TITLE> --list`, then the name without `.txt` |
+| PC host tests | `wsl -d Debian bash /mnt/c/Users/Renan/Desktop/Longshot/mgs-snakes/ps5/r2vk/tests/run.sh` |
+
+Titles: PPSA99203 the game (folder has `disc1.rvz`, `disc2.rvz`), PPSA99204 the r2vk probe. Crash addresses in a
+log are the ELF's + 0x400000 (`llvm-symbolizer --obj=<build>/mgs_snakes.ps5link/link/llvm-pie.elf`).
+
+## Done
+
+| Task | Result | Commits |
+|---|---|---|
+| 1 Build/deploy tools | `ps5/tools/game.sh`, `ps5/tools/upload.py` (accepts SELF stored as ELF), notes | `5c3d6b0..fe71ecb` |
+| 2 Switch + API surface | `R2_PS5_ENGINE`, Aurora patch 0062 (`AURORA_WEBGPU_TARGET`), `api.txt` (97 functions), stub generator (`r2vk: unimplemented X` + abort) | `fe71ecb..50cb242` |
+| 3 Formats + barrier tracker | `formats.*`, `tracker.*` (synchronization2), host tests | `50cb242..f7095ff` |
+| 4 Device, surface, present (M1a) | instance/adapter/device, display plane surface, swapchain, clear + present; probe: 600 frames in 9.97 s (60.21 fps) | `f7095ff..edf8df4` |
+| 5 Resources, uploads, copies | upload ring (32 MiB), WriteBuffer/WriteTexture, mapping, textures, samplers, 4 copies; probe: `readback ok`, memory level over 600 frames of churn, 60.11 fps | `edf8df4..120097a` |
+
+Host tests: 12/12 after Task 5 (15 with Task 6's three, written and green).
+
+### Design decisions carried forward (rulings, in the ledger)
+
+- **Deferred recording**: encoders and passes keep command lists; `Queue::Submit` records them into one Vulkan
+  command buffer in submission order with the global trackers; pending queue writes go first (Aurora writes
+  textures/buffers after creating its frame encoder).
+- Objects are reference counted; a submission holds references until its fence; `Destroy` defers to the last
+  submission. One recursive lock around entry points.
+- Futures: adapter/device ready at once; others ready when the device's completed serial reaches theirs.
+- Present: acquire semaphore waited by the next submission; present records the move to PRESENT_SRC in a small
+  submission of its own.
+- Descriptor pools are reset only when every set taken from them was released (Aurora keeps bind groups).
+- `link.sh` links with `--undefined-version` (a title without the libc shims).
+
+## In progress: Task 6 — shaders, bind groups, pipelines, passes
+
+Done so far: `pools.*` (descriptor pool bookkeeping), `keys.*` (render pipeline hash), `tests/test_binding.cpp`
+(3 tests, green). Next: `wgsl.*` (Tint WGSL → IR → SPIR-V per entry point; identity binding map; immediates →
+push constants), `binding.cpp` (bind group layouts, pipeline layouts with one push constant range, bind groups from
+the pools), `pipeline.cpp` (render/compute pipelines, dynamic viewport/scissor/blend/stencil ref, negative-height
+viewport as Dawn, `VkPipelineCache` in `$R2_USER_DIR/r2vk-pipelines.bin`), pass commands (state flushed at draw:
+bind groups and immediates re-sent after SetPipeline), compute pass. Probe: textured quad offscreen + centre pixel
+readback (`quad pixel ok`), 5000 bind groups in a frame, a broken WGSL whose error reaches the callback.
+
+## Next
+
+- **Task 7 (M1b)**: build the game with `R2_PS5_ENGINE=vulkan`, fill every `unimplemented` / Vulkan error the run
+  shows until the title screen; open the port's menu and walk every page.
+- **Task 8 (M1c)**: play the scene list (title, intro cutscene, Dock, codec, item/weapon menus, radar, first person,
+  pause, the port's menu over the game); fix what draws wrong; internal resolution ×10 and menu ×10 with memory
+  back within 2 MiB; no `r2vk: unimplemented` in any log.
+- **Task 9 (M1d)**: `ps5/tools/compare.py`, screenshots on both engines (≥ 40 dB PSNR), 60 s Dock frame rate equal;
+  with the owner's OK flip the default to `vulkan`.
+- Then the final whole-branch review, and the M2 plan (frame generation, display thread, pacing; Display rows
+  `frame_generation`, `frame_pacing`, `sharpness`) and M3 (FSR 3.1: jitter, motion vectors, `upscaler`,
+  `render_resolution`).
+
+## Open issues
+
+- **The options menu aborted in `memmove` on the Dawn build** (`docs/ps5/port-notes.md`, "The options menu aborts
+  in memmove"). The game on the console has a TEMPORARY log line in `PS5_Dawn/src/src/dawn/native/Commands.cpp`
+  (`AddNullTerminatedString`, not in `patches/dawn`) that hides it; it writes ~60 lines/s while the menu is open.
+  Next: the debugger (ps5debug) at the call, registers and other threads; a real fix; then the line goes.
+  The original file is saved as the scratchpad's `Commands.cpp.orig`; `git -C ../PS5_Dawn/src diff` shows the edit
+  if that folder is a git checkout.
+- `.wslconfig` processors 4 → 16 proposed, not answered (needs `wsl --shutdown`).
+- The memory check of Task 5 reads the largest free direct-memory block; a VMA total in the log would be stronger.
