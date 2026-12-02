@@ -1,6 +1,6 @@
 # Handoff: the PS5 Vulkan engine (r2vk)
 
-Updated at the end of every task. Last update: 2026-12-02, Task 6 done (Tasks 1–6 done, Task 7 next).
+Updated at the end of every task. Last update: 2026-12-02, Task 7 done (Tasks 1–7 done, Task 8 next).
 
 ## What this is
 
@@ -43,8 +43,9 @@ log are the ELF's + 0x400000 (`llvm-symbolizer --obj=<build>/mgs_snakes.ps5link/
 | 4 Device, surface, present (M1a) | instance/adapter/device, display plane surface, swapchain, clear + present; probe: 600 frames in 9.97 s (60.21 fps) | `f7095ff..edf8df4` |
 | 5 Resources, uploads, copies | upload ring (32 MiB), WriteBuffer/WriteTexture, mapping, textures, samplers, 4 copies; probe: `readback ok`, memory level over 600 frames of churn, 60.11 fps | `edf8df4..120097a` |
 | 6 Shaders, bind groups, pipelines, passes | WGSL → Tint IR → SPIR-V per entry point (`wgsl.*`), bind group / pipeline layouts and bind groups from growing descriptor pools (`binding.cpp`, `pools.*`), render/compute pipelines deduplicated by hash with a `VkPipelineCache` in `$R2_USER_DIR/r2vk-pipelines.bin` (`pipeline.cpp`, `keys.*`), render and compute pass commands (`pass.cpp`); probe: `quad pixel ok`, `compute ok`, WGSL error reported with the label, 5000 bind groups ×2 in a frame, 60.03 fps | `120097a..a42aa7e` |
+| 7 The game boots, the menu draws (M1b) | no stub hit; title, intro, Dock, menu draw; pipelines made outside the big lock (Aurora's pipeline workers were serialized: 6.3 s stalls → 2.5 s, as Dawn); pipelines keep their modules | `3c51bad..d8c2467` |
 
-Host tests: 15/15 after Task 6 (run after the console test).
+Host tests: 15/15 after Task 7 (run after the console test).
 
 ### Design decisions carried forward (rulings, in the ledger)
 
@@ -65,15 +66,13 @@ Host tests: 15/15 after Task 6 (run after the console test).
   blend constant 0; stencil reference 0).
 - Descriptor pools grow and stay (about 2 MiB after 10000 sets).
 
-## In progress: Task 7 (not started)
+## In progress: Task 8 (not started)
 
-Next step: build the game with `R2_PS5_BUILD=$HOME/ps5-r2vk` (engine `vulkan`), upload to PPSA99203, run, and fill
-each `r2vk: unimplemented` / Vulkan error the log shows. Put the Dawn eboot back on the console at the end of a session.
+The console has the r2vk game build as PPSA99203 (Dawn build at `~/ps5-m3/dist/PPSA99203/eboot.bin`, with the temporary
+menu line). Next: the scene list, each scene "draws right / log clean" in `docs/ps5/port-notes.md`.
 
 ## Next
 
-- **Task 7 (M1b)**: build the game with `R2_PS5_ENGINE=vulkan`, fill every `unimplemented` / Vulkan error the run
-  shows until the title screen; open the port's menu and walk every page.
 - **Task 8 (M1c)**: play the scene list (title, intro cutscene, Dock, codec, item/weapon menus, radar, first person,
   pause, the port's menu over the game); fix what draws wrong; internal resolution ×10 and menu ×10 with memory
   back within 2 MiB; no `r2vk: unimplemented` in any log.
