@@ -1,6 +1,6 @@
 # Handoff: the PS5 Vulkan engine (r2vk)
 
-Updated at the end of every task. Last update: 2026-12-02, Task 7 done; engine choice (both engines) done; Task 8 next.
+Updated at the end of every task. Last update: 2026-12-02, M1 done (Tasks 1–9; Task 9 screenshots waived by the owner); M2 next.
 
 ## What this is
 
@@ -44,6 +44,8 @@ log are the ELF's + 0x400000 (`llvm-symbolizer --obj=<build>/mgs_snakes.ps5link/
 | 5 Resources, uploads, copies | upload ring (32 MiB), WriteBuffer/WriteTexture, mapping, textures, samplers, 4 copies; probe: `readback ok`, memory level over 600 frames of churn, 60.11 fps | `edf8df4..120097a` |
 | 6 Shaders, bind groups, pipelines, passes | WGSL → Tint IR → SPIR-V per entry point (`wgsl.*`), bind group / pipeline layouts and bind groups from growing descriptor pools (`binding.cpp`, `pools.*`), render/compute pipelines deduplicated by hash with a `VkPipelineCache` in `$R2_USER_DIR/r2vk-pipelines.bin` (`pipeline.cpp`, `keys.*`), render and compute pass commands (`pass.cpp`); probe: `quad pixel ok`, `compute ok`, WGSL error reported with the label, 5000 bind groups ×2 in a frame, 60.03 fps | `120097a..a42aa7e` |
 | 7 The game boots, the menu draws (M1b) | no stub hit; title, intro, Dock, menu draw; pipelines made outside the big lock (Aurora's pipeline workers were serialized: 6.3 s stalls → 2.5 s, as Dawn); pipelines keep their modules | `3c51bad..d8c2467` |
+| 8 The game draws (M1c) | owner played the scene list: all right; logs: 0 unimplemented, 0 r2vk errors | `d8c6101..c55d8ae` |
+| 9 Parity (M1d) | screenshot comparison waived by the owner; r2vk default (then both engines, r2vk default); r2vk holds 30.0 fps in Dock without MSAA | `c55d8ae..` |
 
 Host tests: 15/15 after Task 7 (run after the console test).
 
@@ -84,10 +86,10 @@ Host tests: 15/15 after Task 7 (run after the console test).
 
 M2 plan written, waiting for the owner's go: `docs/superpowers/plans/2026-12-02-ps5-frame-generation-m2.md`.
 
-## In progress: Task 8 (owner testing)
+## In progress: M2 (frame generation)
 
-The console has the r2vk game build as PPSA99203 (Dawn build at `~/ps5-m3/dist/PPSA99203/eboot.bin`, with the temporary
-menu line). Next: the scene list, each scene "draws right / log clean" in `docs/ps5/port-notes.md`.
+Plan `docs/superpowers/plans/2026-12-02-ps5-frame-generation-m2.md`, started 2026-12-02 (owner: "vamos para as
+implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2/progress.md`.
 
 ## Next
 
@@ -101,6 +103,9 @@ menu line). Next: the scene list, each scene "draws right / log clean" in `docs/
   `render_resolution`).
 
 ## Open issues
+
+- 4x MSAA on r2vk: game thread 80–87% busy, frames lost (Dock); Dawn at 4x not measured.
+- Resize without leak (Review Focus 5 / Task 8 Step 3): internal resolution x10 not measured yet.
 
 - `.wslconfig` processors 4 → 16 proposed, not answered (needs `wsl --shutdown`); a fresh configure takes ~20 min.
 - The memory check of Task 5 reads the largest free direct-memory block; a VMA total in the log would be stronger.
