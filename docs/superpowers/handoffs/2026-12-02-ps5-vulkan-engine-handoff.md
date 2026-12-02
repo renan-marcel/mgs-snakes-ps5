@@ -1,6 +1,6 @@
 # Handoff: the PS5 Vulkan engine (r2vk)
 
-Updated at the end of every task. Last update: 2026-12-02, Task 6 in progress (Tasks 1–5 done).
+Updated at the end of every task. Last update: 2026-12-02, Task 6 done (Tasks 1–6 done, Task 7 next).
 
 ## What this is
 
@@ -42,8 +42,9 @@ log are the ELF's + 0x400000 (`llvm-symbolizer --obj=<build>/mgs_snakes.ps5link/
 | 3 Formats + barrier tracker | `formats.*`, `tracker.*` (synchronization2), host tests | `50cb242..f7095ff` |
 | 4 Device, surface, present (M1a) | instance/adapter/device, display plane surface, swapchain, clear + present; probe: 600 frames in 9.97 s (60.21 fps) | `f7095ff..edf8df4` |
 | 5 Resources, uploads, copies | upload ring (32 MiB), WriteBuffer/WriteTexture, mapping, textures, samplers, 4 copies; probe: `readback ok`, memory level over 600 frames of churn, 60.11 fps | `edf8df4..120097a` |
+| 6 Shaders, bind groups, pipelines, passes | WGSL → Tint IR → SPIR-V per entry point (`wgsl.*`), bind group / pipeline layouts and bind groups from growing descriptor pools (`binding.cpp`, `pools.*`), render/compute pipelines deduplicated by hash with a `VkPipelineCache` in `$R2_USER_DIR/r2vk-pipelines.bin` (`pipeline.cpp`, `keys.*`), render and compute pass commands (`pass.cpp`); probe: `quad pixel ok`, `compute ok`, WGSL error reported with the label, 5000 bind groups ×2 in a frame, 60.03 fps | `120097a..a42aa7e` |
 
-Host tests: 12/12 after Task 5 (15 with Task 6's three, written and green).
+Host tests: 15/15 after Task 6 (run after the console test).
 
 ### Design decisions carried forward (rulings, in the ledger)
 
@@ -57,16 +58,17 @@ Host tests: 12/12 after Task 5 (15 with Task 6's three, written and green).
   submission of its own.
 - Descriptor pools are reset only when every set taken from them was released (Aurora keeps bind groups).
 - `link.sh` links with `--undefined-version` (a title without the libc shims).
+- Tint options follow Dawn's Vulkan backend: uniform buffers kept, point size for point lists, no binding map (WGSL
+  `@group/@binding` = Vulkan set/binding). Pipelines need an explicit layout (no `auto`). Every pipeline layout has one
+  push-constant range of 256 bytes for all stages; bind groups and immediates are sent at the draw/dispatch (they may
+  come before SetPipeline in WebGPU). Pass start sets WebGPU's defaults (full viewport, flipped as Dawn; scissor;
+  blend constant 0; stencil reference 0).
+- Descriptor pools grow and stay (about 2 MiB after 10000 sets).
 
-## In progress: Task 6 — shaders, bind groups, pipelines, passes
+## In progress: Task 7 (not started)
 
-Done so far: `pools.*` (descriptor pool bookkeeping), `keys.*` (render pipeline hash), `tests/test_binding.cpp`
-(3 tests, green). Next: `wgsl.*` (Tint WGSL → IR → SPIR-V per entry point; identity binding map; immediates →
-push constants), `binding.cpp` (bind group layouts, pipeline layouts with one push constant range, bind groups from
-the pools), `pipeline.cpp` (render/compute pipelines, dynamic viewport/scissor/blend/stencil ref, negative-height
-viewport as Dawn, `VkPipelineCache` in `$R2_USER_DIR/r2vk-pipelines.bin`), pass commands (state flushed at draw:
-bind groups and immediates re-sent after SetPipeline), compute pass. Probe: textured quad offscreen + centre pixel
-readback (`quad pixel ok`), 5000 bind groups in a frame, a broken WGSL whose error reaches the callback.
+Next step: build the game with `R2_PS5_BUILD=$HOME/ps5-r2vk` (engine `vulkan`), upload to PPSA99203, run, and fill
+each `r2vk: unimplemented` / Vulkan error the log shows. Put the Dawn eboot back on the console at the end of a session.
 
 ## Next
 
