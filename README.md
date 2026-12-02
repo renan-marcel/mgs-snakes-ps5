@@ -35,14 +35,20 @@ The port's menu opens with F1, or Back + Start on a controller in play (Back alo
 
 - **Both discs.** The game changes to disc 2 by itself when the story gets there: no swapping, no
   menus. GAME > "Disc at start" boots straight from disc 2.
-- **Widescreen and ultrawide.** 16:9, 21:9 and 32:9, with the game's view widened (not
-  stretched) and the HUD moved to the screen edges: life and O2 bars, radar, item and weapon
-  windows, the pause screen's map. The PSG1 scope and the Stinger's sight keep their shape. An
-  option removes the cutscene letterbox.
+- **Widescreen and ultrawide.** 16:9, 16:10, 21:9, 32:9 and 48:9 (three screens side by side),
+  with the game's view widened (not stretched) and the HUD moved to the screen edges: life and
+  O2 bars, radar, item and weapon windows, the pause screen's map. The PSG1 scope and the
+  Stinger's sight keep their shape. An option removes the cutscene letterbox.
+- **CRT gamma.** The picture's gamma and colors moved toward how the game looked on a CRT TV (the
+  filter MGSHDFix uses for the Master Collection), at full strength by default: DISPLAY > "CRT
+  gamma correction" sets it from 0% (off) to 200%.
 - **Controls.** The MGS2 Master Collection layout by default (the GameCube layout is an option),
   the Master Collection's keyboard and mouse layouts (A and B), mouse and gyro aiming in first
-  person, Invert Y and rebinding. Button prompts (pause screen, codec, incoming calls, the
-  torture) show your controller's buttons or your keys.
+  person, Invert Y and rebinding. L3 puts a drawn weapon down without firing, as in the Master
+  Collection (R3 or off in the menu; N or the right click on the keyboard). Snake runs at a
+  diagonal too: the original walks when the stick is pushed fully to a diagonal (Run on diagonals
+  in the menu turns that back on). Button prompts (pause
+  screen, codec, incoming calls, the torture) show your controller's buttons or your keys.
 - **Psycho Mantis.** Move the controller to port 2, 3 or 4 from the menu, and choose which games
   he finds on your memory card and how many saves he counts. The menu also has Meryl's codec
   frequency, for anyone without the case's back.
@@ -52,6 +58,12 @@ The port's menu opens with F1, or Back + Start on a controller in play (Back alo
   ask first.
 - **Texture packs.** Dolphin's packs work as they are (their `GGSEA4` folder goes in `textures`
   next to the saves), and the menu can import the ones in Dolphin's folder.
+- **Mods.** Gecko and Action Replay codes as Dolphin runs them (`codes.ini` next to the saves, or
+  imported from Dolphin; MODS switches them), including codes that change the game's code: the
+  functions they change run in an interpreter, the rest stays recompiled. File mods replace the
+  disc's files without patching your disc image: each mod is a folder in `mods` next to the saves,
+  with its files laid out like the disc's (or under `files`, as Dolphin extracts a disc). Patched
+  disc images work too.
 - **Save states, fast loading and skipped intro logos.** The game starts straight at its title
   screen.
 - **RetroAchievements** (sign in through your browser, so a password manager can fill it in) and
@@ -125,7 +137,11 @@ with Vulkan 1.1 (Android 10 or newer). It is new and has had little testing on r
 reports are welcome. Install it, start it and choose your disc 1 image in the system's file
 picker. For disc 2, copy its image into `Android/data/io.github.gminustwo.mgssnakes/files` over
 USB (that folder is also where settings, the memory card, save states and logs are). A controller
-works, and touch controls are on screen; the back button or gesture opens the menu. A save state
+works, and so does touch: the launcher and the menu take taps (drag a page to scroll it), and in
+the game on-screen controls are named for what they do (WEAPON, PUNCH, CROUCH, ACTION, ITEMS,
+WEAPONS, FIRST PERSON, CODEC, PAUSE), with SAVE and LOAD state buttons that take a short hold.
+CONTROLS > TOUCH CONTROLS sets their size and opacity, and "Arrange controls" moves, sizes or hides
+each one. The back button or gesture, or the menu button at the left, opens the menu. A save state
 loads only in the session that made it. Updates: the menu says when a new version is out and
 opens its page; install the new APK over the old one.
 
@@ -140,7 +156,7 @@ request** for an idea): the form asks for what helps. Please check the open issu
 report one problem per issue. What to have at hand:
 
 - **The version**: under the menu's title (F1, or the controller's Back / Select), e.g.
-  "VERSION 1.0.0". Newer versions may already fix it: the menu offers updates at the top of its
+  "VERSION 1.0.1". Newer versions may already fix it: the menu offers updates at the top of its
   first page.
 - **What happened and where**: the area (or menu, cutscene, codec call) and the moment, whether
   it happens every time, and how to get there.

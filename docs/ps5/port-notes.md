@@ -132,7 +132,7 @@ ps5/tools/deploy.sh && ps5/tools/run.sh starter   # needs PS5_Vulkan/.env with t
 ## DualSense on the PS5 (2026-12-01)
 
 Default profile (`button_layout=gamecube`, the PS5's default; `mgs2`, the Master Collection layout, stays on the
-Controls page). The GameCube buttons by position (`patches/aurora/0056`: a PS5-type controller takes Aurora's Xbox
+Controls page). The GameCube buttons by position (`patches/aurora/0061`: a PS5-type controller takes Aurora's Xbox
 table, by position, not its standard one, by label):
 
 | GameCube | DualSense |

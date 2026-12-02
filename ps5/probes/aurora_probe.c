@@ -1,6 +1,6 @@
 /* PS5 port, M3: Aurora through Dawn on the console (from extern/aurora/examples/simple.c).
  *
- * Aurora starts with the PS5 display-plane surface (patches/aurora/0054), then clears the screen red, green
+ * Aurora starts with the PS5 display-plane surface (patches/aurora/0059), then clears the screen red, green
  * and blue for 2 s each (GXClear), 600 frames, and closes. The log is
  * /data/homebrew/PPSA99202/logs/aurora_probe.txt: Aurora's own lines, then "aurora_probe: ..." ones. */
 #include <aurora/aurora.h>

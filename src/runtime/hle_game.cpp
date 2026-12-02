@@ -5,6 +5,7 @@
 // Rogue Leader (frame delta at high frame rates, cutscene skip, widescreen cameras and culling,
 // HUD anchoring, cheats) are found again here one by one; Red Two's hle_game.cpp shows what each
 // needed there.
+#include "code_patch.h"
 #include "runtime.h"
 #include "achievements.h"
 #include "cheat_list.h"
@@ -13,6 +14,7 @@
 #include "settings.h"
 #include "table.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -40,16 +42,13 @@ void hle_OSLink(Ctx& c) {
     const u32 id = rd32(module), bssSize = rd32(module + 0x20);
     logf("boot", "OSLink: module %u at %08X, bss %08X (%u bytes)", id, module, bss, bssSize);
     bool linked = false;
-    for (const RelModule* m = g_relModules; m->path; m++) {
-        if (m->addr != module) continue;
-        linked = true;
-        if (m->bss != bss)
-            fatal("the game module %s got its bss at %08X, but this build linked it for %08X: the recompiled code "
-                  "would not match it (config/GGSEA4/layout.txt)",
-                  m->path, bss, m->bss);
-    }
+    for (const RelModule* m = g_relModules; m->path; m++)
+        linked |= m->addr == module;
     if (!linked) logf("boot", "module %u at %08X is not recompiled: it runs in the interpreter", id, module);
     orig(c);
+    // a bss elsewhere than the build linked it for (the heap differs, or a patched disc's module
+    // is another size): the code that uses it runs in the interpreter (layout.txt has the address)
+    codepatch::moduleLinked(module, bss);
 }
 
 std::string stageName(const char* sym);
@@ -475,6 +474,43 @@ void hle_RadarUpdate(Ctx& c) {
     if (rd16s(rec + kAlertPhase) == 0) wr16(rec + kAlertPhase, u16(phase));
 }
 
+// --- Run on diagonals (issue #12) ------------------------------------------------------------
+// The game clamps each controller's sticks to circles (the SDK's PADClampCircle: the main stick to
+// 56 past a dead zone of 15) and its pad update (7F3CAA00) turns them into a PS2 pad's readings:
+// 255 per 56, and a "pressure" for each direction. Snake runs only when one direction reads near
+// full - the engine is MGS2's, made for a PS2 stick that reaches its corners - so a full push to a
+// diagonal (39, 39: 177 each) walks: 1,600 units a second against 3,900 straight, measured with
+// the keyboard and a scripted pad (a known bug of the original; speedrunners use the D-pad). With
+// the setting each main stick goes from the circle to a square after the clamp: the same direction,
+// its larger axis as far out as the push is (a full push: 56 on it, 255 for its direction).
+void hle_PADClampCircle(Ctx& c) {
+    static const GuestFn orig = lookupOrig(gameSym("PADClampCircle"));
+    if (!orig) fatal("hle_PADClampCircle: PADClampCircle is not hooked at its symbols.txt address");
+    const u32 status = c.r[3];
+    orig(c);
+    if (!settings::get().diagonalRun || !status) return;
+    static const u32 region = gameSym("PadClampRegion");
+    const int radius = region ? int(rd8(region + 8)) : 56;
+    for (u32 i = 0; i < 4; i++) {
+        const u32 p = status + i * 12;  // PADStatus: buttons, stick x / y, C-stick x / y, triggers, A / B, err
+        if (rd8(p + 10) != 0) continue;  // no controller there (the clamp leaves those alone too)
+        const int x = s8(rd8(p + 2)), y = s8(rd8(p + 3));
+        const int big = std::max(std::abs(x), std::abs(y));
+        if (x == 0 || y == 0) continue;
+        const float k = std::sqrt(float(x * x + y * y)) / float(big);
+        const int nx = std::clamp(int(std::lround(float(x) * k)), -radius, radius);
+        const int ny = std::clamp(int(std::lround(float(y) * k)), -radius, radius);
+        wr8(p + 2, u8(s8(nx)));
+        wr8(p + 3, u8(s8(ny)));
+        static bool told = false;
+        if (!told) {
+            told = true;
+            logf("input", "run on diagonals: the stick's %d, %d reaches the game as %d, %d (a square, as a PS2 stick)", x, y,
+                 nx, ny);
+        }
+    }
+}
+
 // --- Psycho Mantis reads the memory card ---------------------------------------------------------
 // As his fight begins, his actor (0x710 bytes) has the game scan both memory card slots (7F31C3B4
 // starts it: 7F31C158 probes and mounts, 7F31C0A8 counts this game's files, 7F31BFB4 the files of
@@ -600,20 +636,16 @@ void hle_MakeProjection(Ctx& c) {
     orig(c);
 }
 
-// XfbToTexture 0x8004CB44 (xfb r3, texture r4): the game's snapshot of the frame on screen, made
-// as a codec call opens - the codec draws it behind itself, tinted and darkened (the scene the call
-// came in on, faint). It converts the XFB in main memory (YUYV) to an RGB565 texture on the CPU, but
-// display copies here stay on the GPU and never reach main memory: it converted zeros, which come
-// out solid green ((0, 135, 0), RGB565 0x0420), and the codec's background was green, not near
-// black. The EFB still holds the frame just shown (the game's display copies do not clear it), so
-// it is copied into that texture on the GPU instead, as an EFB copy the game made.
 void hle_XfbToTexture(Ctx& c) {
     static const GuestFn orig = lookupOrig(gameSym("XfbToTexture"));
     if (!orig) fatal("hle_XfbToTexture: XfbToTexture is not hooked at its symbols.txt address");
     const u32 rmode = rd32(gameSym("XfbRenderModePtr"));
-    const u32 w = rmode ? rd16(rmode + 4) : 0, h = rmode ? rd16(rmode + 6) : 0;
-    const bool black = rd32(gameSym("XfbToTextureBlack")) != 0;  // (it fills the texture black: as it is)
-    if (black || !w || !h || w > 1024 || h > 1024 || !gfx::snapshotFrameToTexture(c.r[4], w, h)) orig(c);
+    const u32 w = rmode ? rd16(rmode + 4) : 0, xfbHeight = rmode ? rd16(rmode + 8) : 0;
+    const bool black = rd32(gameSym("XfbToTextureBlack")) != 0;
+    const u32 dest = c.r[4], textureHeight = rmode ? rd16(rmode + 6) : 0;
+    if (!black) gfx::readXfbToRam(c.r[3], w, xfbHeight);
+    orig(c);  // Convert YUYV to tiled RGB565 in guest RAM.
+    gfx::codecSnapshotWritten(dest, w, textureHeight, black);
     if (s_inPlay) {
         if (!s_codec) logf("state", "codec open");
         s_codec = true;

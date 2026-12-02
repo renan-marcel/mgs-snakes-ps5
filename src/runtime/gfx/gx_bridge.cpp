@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -43,7 +44,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "../../../extern/aurora/lib/dolphin/vi/vi_internal.hpp"
 #include "../../../extern/aurora/lib/gx/fifo.hpp"
+#include "../../../extern/aurora/lib/gfx/recording.hpp"
+#include "../../../extern/aurora/lib/webgpu/gpu.hpp"
 
 #ifdef _WIN32
 // user32 SetWindowPos without pulling <windows.h> into this file (its macros clash with GX names).
@@ -81,12 +85,9 @@ u64 s_lastFrameTb = 0;
 u64 s_frames = 0;
 u64 s_vblanks = 0;    // retraces seen (R2_GX_SKIP windows)
 u32 s_frameDraws = 0;  // draws so far in this presented frame (R2_GX_SKIP i<from>-<to>)
+bool s_hasDisplayCopy = false; // a display copy still in the current frame packet
 bool s_topCopied = false;  // this frame already has a display copy at the XFB's first line
-// The EFB still holds exactly the picture the last complete display copy took: nothing drawn
-// and no clearing copy since. The Twin Snakes copies a finished picture a second time, into the
-// other XFB, at the next retrace when its next frame is not ready yet (that XFB is drawn over
-// before the VI shows it). Aurora starts each frame from a cleared EFB, so presenting that copy
-// showed a black frame - until the next picture came, often half the time in a slow scene.
+// True until a draw or clear changes the EFB after a complete display copy.
 bool s_efbFresh = false;
 u64 s_recopies = 0;  // such copies left out
 // Pictures copied into an XFB the VI never showed (see the display copy below): where and at
@@ -157,6 +158,7 @@ u64 s_lastPollTb = 0;
 
 void pollEvents() {
     s_lastPollTb = tbNow();
+    touchScriptTick();  // (R2_TOUCH_SCRIPT: test runs)
     const AuroraEvent* e = aurora_update();
     for (; e && e->type != AURORA_NONE; ++e) {
         if (e->type == AURORA_EXIT) {
@@ -391,6 +393,7 @@ void frameLog(u64 endStart, u64 endDone) {
 }
 
 void tileFrameEnd();
+void msaaCheckFrame(u64 frames);  // (below: the 4x MSAA start check)
 
 void endFrame() {
     if (!s_inFrame) return;
@@ -408,8 +411,10 @@ void endFrame() {
     s_frameWorldDraws = 0;
     s_inFrame = false;
     s_frames++;
+    msaaCheckFrame(s_frames);  // (the 4x MSAA start check, issue #14)
     s_frameDraws = 0;
     s_topCopied = false;
+    s_hasDisplayCopy = false;
     s_lastFrameTb = tbNow();
 }
 
@@ -899,13 +904,14 @@ void dumpCommand(const u8* p, u32 len) {
 }
 
 // --- scissor box offset ------------------------------------------------------------------
-// GXSetScissorBoxOffset moves rendering in the EFB (EFB = screen - offset). Aurora only moves
-// its scissor, so while an offset is active the bridge re-sends the projection with the same
-// shift folded into its translation terms (the viewport itself must stay inside the target).
+// The GX scissor box offset translates both the scissor and the viewport.
 u32 s_xfVp[6] = {};    // XF 0x101A..0x101F: viewport scale x/y/z, origin x/y/z
+u8 s_viewportWords = 0;
 u32 s_xfProj[7] = {};  // XF 0x1020..0x1026: projection p0..p5, type
-bool s_projKnown = false;
+u8 s_projectionWords = 0;
+bool projectionKnown() { return s_projectionWords == 0x7F; }
 s32 s_boxOffX = 0, s_boxOffY = 0;
+float s_projShiftX = 0.f, s_projShiftY = 0.f;
 
 float asFloat(u32 b) {
     float f;
@@ -937,10 +943,39 @@ void sendScissor() {
     bpFull(0x21000000u | (rt << 12) | bm);
 }
 
+void sendViewport() {
+    if (s_viewportWords != 0x3F) return;
+    const auto [width, height] = aurora::vi::configured_fb_size();
+    // Keep the viewport inside the target and carry any remaining translation in the projection.
+    auto translate = [](u32 origin, float scale, s32 offset, u32 extent, bool mirrored, float& shift) {
+        shift = 0.f;
+        const float center = asFloat(origin) - 340.f;
+        if (!offset || !std::isfinite(center) || !std::isfinite(scale) || scale == 0.f) return origin;
+        const float half = std::abs(scale);
+        if (mirrored || 2.f * half > float(extent)) {
+            shift = -float(offset) / scale;
+            return origin;
+        }
+        const float desired = center - float(offset);
+        const float actual = std::clamp(desired, half, float(extent) - half);
+        shift = (desired - actual) / scale;
+        return asBits(actual + 340.f);
+    };
+    const float sx = asFloat(s_xfVp[0]), sy = asFloat(s_xfVp[1]);
+    const u32 x = translate(s_xfVp[3], sx, s_boxOffX, width, sx < 0.f, s_projShiftX);
+    const u32 y = translate(s_xfVp[4], sy, s_boxOffY, height, sy > 0.f, s_projShiftY);
+    fifo::write_u8(0x10);
+    fifo::write_u32((5u << 16) | 0x101A);
+    for (u32 i = 0; i < 3; i++) fifo::write_u32(s_xfVp[i]);
+    fifo::write_u32(x);
+    fifo::write_u32(y);
+    fifo::write_u32(s_xfVp[5]);
+}
+
 // shiftX: orthographic draws moved by that much (NDC); mirror: orthographic draws reflected
 // about x = axis (NDC): x' = 2 axis - x.
 void sendProjection(float shiftX = 0.f, bool mirror = false, float axis = 0.f) {
-    if (!s_projKnown) return;
+    if (!projectionKnown()) return;
     u32 pr[7];
     memcpy(pr, s_xfProj, sizeof pr);
     if (shiftX != 0.f && pr[6] != 0) pr[1] = asBits(asFloat(pr[1]) + shiftX);  // orthographic: NDC
@@ -948,20 +983,10 @@ void sendProjection(float shiftX = 0.f, bool mirror = false, float axis = 0.f) {
         pr[0] = asBits(-asFloat(pr[0]));
         pr[1] = asBits(2.f * axis - asFloat(pr[1]));
     }
-    if (s_boxOffX || s_boxOffY) {
-        // screen = ndc * scale + origin: moving the screen by -off moves ndc by -off / scale.
-        // Perspective: ndc = clip / w with w = -z, so the shift enters p1/p3 negated;
-        // orthographic: w = 1 and it adds directly.
-        const float sx = asFloat(s_xfVp[0]), sy = asFloat(s_xfVp[1]);
-        const float dx = sx != 0.f ? -float(s_boxOffX) / sx : 0.f;
-        const float dy = sy != 0.f ? -float(s_boxOffY) / sy : 0.f;
+    if (s_projShiftX || s_projShiftY) {
         const bool ortho = pr[6] != 0;
-        pr[1] = asBits(asFloat(pr[1]) + (ortho ? dx : -dx));
-        pr[3] = asBits(asFloat(pr[3]) + (ortho ? dy : -dy));
-        if (s_copyLog)
-            logf("gfx", "box offset %d,%d: %s projection p1 %g -> %g, p3 %g -> %g (viewport scale %g %g)", s_boxOffX,
-                 s_boxOffY, ortho ? "ortho" : "persp", asFloat(s_xfProj[1]), asFloat(pr[1]), asFloat(s_xfProj[3]),
-                 asFloat(pr[3]), sx, sy);
+        pr[1] = asBits(asFloat(pr[1]) + (ortho ? s_projShiftX : -s_projShiftX));
+        pr[3] = asBits(asFloat(pr[3]) + (ortho ? s_projShiftY : -s_projShiftY));
     }
     fifo::write_u8(0x10);
     fifo::write_u32((6u << 16) | 0x1020);
@@ -1009,11 +1034,11 @@ u8 s_screenSpaceSent = 0;  // GX_AURORA_SET_SCREEN_SPACE_2D's mode last sent
 // radar's box, the first-person tint and head shadow are not drawn like that.
 // The PSG1's scope (and the like) masks its view in the same pass with the same kind of quads: a
 // ring of 52 fading 0 -> 255 at the lens's edge and a ring of 52 solid black ones reaching far past
-// the screen (NDC to 2.3) - kept at their 4:3 shape they stay round and still cover a 32:9 screen;
+// the screen (NDC to 2.3) - kept at their 4:3 shape they stay round and still cover a wide screen;
 // laid out as HUD pieces they fell apart into wedges and spikes (the user's recording, 2026-11-27).
 // At 32:9 the solid ring's 2.3 falls short of the screen's edge (2.67 of the 4:3 frame's half
-// width): its corners off the screen are moved three times as far out (pushScopeOuter; the lens's
-// edge stays where it is, and the quads still share their corners).
+// width; 48:9: 4.0): its corners off the screen are moved three times as far out (6.9: pushScopeOuter;
+// the lens's edge stays where it is, and the quads still share their corners).
 // The scope's thick crosshair bars are solid black quads too (alpha 160), drawn before the mask and
 // reaching past the screen: kept with it while a mask was drawn in the last 6 retraces - laid out as HUD pieces,
 // the right one went to the screen's edge with the weapon window (the user's recording: "the
@@ -1073,9 +1098,24 @@ void pushScopeOuter(u8* q) {
 }
 constexpr u32 kRingQuadsMin = 16;  // ring quads in one pass: the crawl view (it draws 64)
 
+u32 s_codecSnapshotAddr = 0, s_codecSnapshotImage = 0;
+u32 s_codecTextureId = 0, s_codecTextureVersion = 0;
+
+bool samplesCodecSnapshot() {
+    const u32 order = s_bp[0x28];  // texture used by TEV stage zero
+    if (!s_codecSnapshotAddr || !(order & 0x40) || !(s_bp[0] & 0xf)) return false;
+    const u32 base = texRegBase(order & 7);
+    const u32 addr = (s_bp[base + 0x14] & 0x1fffff) << 5;
+    if (addr != s_codecSnapshotAddr || s_bp[base + 8] != s_codecSnapshotImage || !s_codecTextureId) return false;
+    u32 id, version;
+    textureIdentity(addr, s_codecSnapshotImage, false, 1, physPtr(addr, 1), id, version);
+    return id == s_codecTextureId && version == s_codecTextureVersion;
+}
+
 void screenSpace2D() {
-    const bool ortho = s_projKnown && s_xfProj[6] != 0;
+    const bool ortho = projectionKnown() && s_xfProj[6] != 0;
     const u8 want = !ortho ? 0
+                    : samplesCodecSnapshot() ? 1
                     : s_scopeDraw ? 2
                     : ((s_screenSpaceWindow && asFloat(s_xfProj[0]) != 1.f) || s_ringDraw) ? 1
                                                                                          : 0;
@@ -1105,12 +1145,8 @@ bool s_fillWindow = false, s_fillSent = false;
 float s_fillShiftX = 0.f, s_fillShiftY = 0.f;
 
 void fillScreen() {
-    float dx = 0.f, dy = 0.f;
-    if (s_fillWindow && (s_boxOffX || s_boxOffY)) {
-        const float sx = asFloat(s_xfVp[0]), sy = asFloat(s_xfVp[1]);
-        dx = sx != 0.f ? -float(s_boxOffX) / sx : 0.f;
-        dy = sy != 0.f ? -float(s_boxOffY) / sy : 0.f;
-    }
+    const float dx = s_fillWindow ? s_projShiftX : 0.f;
+    const float dy = s_fillWindow ? s_projShiftY : 0.f;
     if (s_fillWindow == s_fillSent && dx == s_fillShiftX && dy == s_fillShiftY) return;
     s_fillSent = s_fillWindow;
     s_fillShiftX = dx;
@@ -1165,7 +1201,7 @@ bool skipDraw(u8 op) {
     static const std::vector<SkipRule> rules = parseSkipRules();
     const u32 draw = s_frameDraws++;
     s_efbFresh = false;
-    if (s_projKnown && s_xfProj[6] == 0) s_frameWorldDraws++;
+    if (projectionKnown() && s_xfProj[6] == 0) s_frameWorldDraws++;
     static u64 announced = ~0ull;
     for (size_t i = 0; i < rules.size(); i++) {
         const SkipRule& r = rules[i];
@@ -1229,7 +1265,7 @@ int tileCopies() {
 
 // a candidate: orthographic, textured from map 0 with a CMPR texture of tile size
 bool tileCandidate(u64& key) {
-    if (!s_projKnown || s_xfProj[6] == 0) return false;
+    if (!projectionKnown() || s_xfProj[6] == 0) return false;
     if ((s_vcdHi & 3) == 0 || (s_bp[0x00] & 0xF) == 0) return false;  // no texture coordinates / texgens
     const u32 img = s_bp[0x88];
     if (((img >> 20) & 0xF) != 0xE) return false;  // CMPR
@@ -1460,7 +1496,7 @@ float s_wingOffset = 0.f;  // fuselage center - wing center (NDC)
 // matrix and projection. Plain formats only: no per-vertex matrix index.
 bool drawExtentX(const u8* p, u32 len, float& minX, float& maxX) {
     const u32 fmt = p[0] & 7, count = be16(p + 1);
-    if (!count || !s_projKnown || (s_vcdLo & 1)) return false;
+    if (!count || !projectionKnown() || (s_vcdLo & 1)) return false;
     const u32 vs = (len - 3) / count;
     const u32 A = s_vatA[fmt];
     const u32 posType = (s_vcdLo >> 9) & 3, compType = (A >> 1) & 7, comps = (A & 1) ? 3 : 2;
@@ -1507,7 +1543,7 @@ bool drawExtentX(const u8* p, u32 len, float& minX, float& maxX) {
 
 // the draw at p (already sent once): a wing gets its mirror image
 void xwingDraw(const u8* p, u32 len) {
-    if (!s_menuTiling || !s_projKnown || s_xfProj[6] == 0) return;
+    if (!s_menuTiling || !projectionKnown() || s_xfProj[6] == 0) return;
     const u32 img = s_bp[0x88];
     if (((img >> 20) & 0xF) != 0xE) return;  // CMPR
     const u32 w = (img & 0x3FF) + 1, h = ((img >> 10) & 0x3FF) + 1;
@@ -1547,7 +1583,7 @@ void xwingDraw(const u8* p, u32 len) {
 // border). They do not overlap the card, so a fading card blends the same everywhere; where the
 // view does not reach past the card they lie off-screen.
 void cardFill(const u8* p, u32 len) {
-    if (p[0] != 0x80 || be16(p + 1) != 4 || !s_projKnown || s_xfProj[6] != 0) return;  // one perspective quad
+    if (p[0] != 0x80 || be16(p + 1) != 4 || !projectionKnown() || s_xfProj[6] != 0) return;  // one perspective quad
     const u32 lo = s_vcdLo, hi = s_vcdHi, fmt = p[0] & 7, A = s_vatA[fmt];
     if (lo & 0x1FF) return;                    // per-vertex matrix indices
     if (((lo >> 9) & 3) != 1 || ((A >> 1) & 7) != 4 || !(A & 1)) return;  // direct f32 xyz positions
@@ -1827,7 +1863,7 @@ void onCommand(const u8* p, u32 len) {
             // by 2 * a 9-bit signed field (its GXSetScissorBoxOffset writes (offset - 342) / 2),
             // which cannot hold this game's offsets (the bottom-half pass uses 238). So Aurora
             // always gets the fixed bias (-340) and the bridge applies the offset itself: to the
-            // scissor box and, through the projection, to the geometry.
+            // scissor box and viewport.
             const s32 offX = s32(2 * (v & 0x3FF)) - 340, offY = s32(2 * ((v >> 10) & 0x3FF)) - 340;
             if (offX != s_boxOffX || offY != s_boxOffY || !s_boxBiasSent) {
                 s_boxOffX = offX;
@@ -1836,6 +1872,7 @@ void onCommand(const u8* p, u32 len) {
                 const u32 f = (0u - 170u) & 0x3FF;
                 bpFull(0x59000000u | (f << 10) | f);
                 sendScissor();
+                sendViewport();
                 sendProjection();
             }
             return;
@@ -1858,13 +1895,11 @@ void onCommand(const u8* p, u32 len) {
             u32 line = 0, lines = 0;
             const bool shown = disp && viLocateCopy(dest, stride, line, lines);
             const bool clears = v & (1u << 11);
-            // The picture just shown copied again into the other XFB (s_efbFresh): on the console
-            // it is drawn over before the VI shows that XFB, so it is no frame of its own here.
-            if (shown && s_efbFresh && s_frameDraws == 0) {
+            // A repeat updates the other XFB for CPU reads without presenting another frame.
+            const bool repeated = shown && s_efbFresh && s_frameDraws == 0;
+            if (repeated) {
                 if (s_recopies++ == 0 || s_copyLog)
                     logf("gfx", "display copy to %08X of the picture just shown (nothing drawn since): not shown again", dest);
-                s_efbFresh = !clears;
-                return;
             }
             // Reaching the bottom completes the frame. So does a second copy to the top (a
             // frame that never reached the bottom was a whole picture after all), which bounds
@@ -1872,8 +1907,8 @@ void onCommand(const u8* p, u32 len) {
             // its first 304-line frame while the VI still scans 450 lines (the new VI setup
             // lands at the next retrace), the second into an XFB the VI does not show yet, and
             // only the third completes: ~54,000 draws in one frame (Aurora patch 0018).
-            bool completes = shown && (line + h >= lines || (line == 0 && s_topCopied));
-            if (shown && line == 0) s_topCopied = true;
+            bool completes = shown && !repeated && (line + h >= lines || (line == 0 && s_topCopied));
+            if (shown && !repeated && line == 0) s_topCopied = true;
             // A complete picture copied into the XFB the last one went to, with the VI pointed
             // nowhere else since and not showing that XFB: the earlier one never reached the
             // screen, and this one does only if a flip follows. The Twin Snakes renders on through
@@ -1926,6 +1961,10 @@ void onCommand(const u8* p, u32 len) {
                 applyLetterboxFill();
             }
             if (shown) {
+                s_hasDisplayCopy = true;
+                aur(GX_AURORA_SET_XFB_ADDRESS);
+                fifo::write_u32(dest - line * stride);
+                fifo::write_u8(repeated);
                 aur(GX_AURORA_LOAD_DISP_COPY_DST);
                 fifo::write_u32(line);
                 fifo::write_u32(lines);
@@ -1957,7 +1996,8 @@ void onCommand(const u8* p, u32 len) {
     case 0x10: {  // XF register load: shadow the viewport and projection (scissor box offset)
         const u32 hdr = be32(p + 1);
         const u32 addr = hdr & 0xFFFF, cnt = (len - 5) / 4;
-        bool touched = false;
+        const bool viewport = addr < 0x1020 && addr + cnt > 0x101A;
+        const bool projection = addr < 0x1027 && addr + cnt > 0x1020;
         if (addr < kXfShadow) s_xfBlock[addr] = std::max(s_xfBlock[addr], u16(cnt));  // (the longest: it covers most)
         for (u32 i = 0; i < cnt; i++) {
             const u32 a = addr + i, w = be32(p + 5 + 4 * i);
@@ -1966,15 +2006,21 @@ void onCommand(const u8* p, u32 len) {
                 memcpy(&s_xfMtx[a], &w, 4);
             } else if (a >= 0x101A && a <= 0x101F) {
                 s_xfVp[a - 0x101A] = w;
-                touched = true;
+                s_viewportWords |= u8(1u << (a - 0x101A));
             } else if (a >= 0x1020 && a <= 0x1026) {
                 s_xfProj[a - 0x1020] = w;
-                s_projKnown = true;
-                touched = true;
+                s_projectionWords |= u8(1u << (a - 0x1020));
             }
         }
-        fifo::write_data(p, len);
-        if (touched && (s_boxOffX || s_boxOffY)) sendProjection();
+        const bool moveViewport = viewport && (s_boxOffX || s_boxOffY);
+        if (!(moveViewport && addr == 0x101A && cnt == 6)) fifo::write_data(p, len);
+        const float oldX = s_projShiftX, oldY = s_projShiftY;
+        if (moveViewport) sendViewport();
+        // Aurora consumes projection registers as a complete block.
+        const bool partialProjection = projection && (addr > 0x1020 || addr + cnt < 0x1027);
+        const bool resendProjection = projection && (s_projShiftX || s_projShiftY ||
+                                                      (partialProjection && (s_boxOffX || s_boxOffY)));
+        if (resendProjection || oldX != s_projShiftX || oldY != s_projShiftY) sendProjection();
         return;
     }
     case 0x40:  // CALL_DL: inlined by the CP model
@@ -2006,15 +2052,100 @@ void sendToBack(void*) {  // (Windows only: test windows out of the way)
 #endif
 }
 
+// --- the 4x MSAA start check (issue #14) ---
+// On an AMD Radeon Vega 8 (integrated, Adrenalin 26.5.2, D3D12) 4x MSAA hung the GPU at the game's
+// first frame at every start: DXGI_ERROR_DEVICE_HUNG after 10 s, or a gray screen that needed a
+// reset. A start with 4x MSAA leaves a marker in the user folder until the game has shown its first
+// 180 frames (or the program ends cleanly). A lost device before then, or the marker found at the
+// next start (the PC froze), turns anti-aliasing off in settings.ini, says so in the log and on
+// screen. A device lost later in play (another program resetting the GPU) leaves the setting alone.
+// Automated runs only with R2_MSAA_CHECK_DIR=<folder>; R2_MSAA_CHECK_TEST=lost / hang ends the run
+// at the game's first frame as a lost device / a frozen PC would.
+std::string s_msaaMarker;  // while the check runs
+std::string s_msaaNote;     // the message for the game's first frames
+
+std::string msaaMarkerPath() {
+    if (const char* d = getenv("R2_MSAA_CHECK_DIR")) return std::string(d) + "/msaa_check.txt";
+    if (envFlag("R2_BACKGROUND") || envFlag("R2_HEADLESS") || getenv("R2_INPUT")) return "";
+    const std::string dir = mods::userDir();
+    return dir.empty() ? "" : dir + "msaa_check.txt";
+}
+
+void msaaOff(const char* why) {
+    settings::get().msaa = 1;
+    settings::save();
+    logf("gfx", "anti-aliasing turned off for the next starts: %s (issue #14; DISPLAY > Anti-aliasing turns it on again)", why);
+}
+
+void msaaCheckBegin() {
+    const std::string path = msaaMarkerPath();
+    if (path.empty()) return;
+    std::error_code ec;
+    if (std::filesystem::exists(path, ec)) {
+        std::filesystem::remove(path, ec);
+        if (settings::get().msaa >= 4) {
+            msaaOff("the last start with 4x MSAA ended before the game's first pictures (the graphics driver may have "
+                    "hung, or the PC froze)");
+            s_msaaNote = "4x MSAA was turned off: the last start with it stopped at the first pictures";
+        }
+        return;
+    }
+    if (settings::get().msaa < 4) return;
+    if (FILE* f = fopen(path.c_str(), "w")) {
+        fprintf(f, "Twin Snakes Recomp: a start with 4x MSAA has not shown the game's first pictures yet. If this file\n"
+                   "is still here at the next start, that start turns anti-aliasing off.\n");
+        fclose(f);
+        s_msaaMarker = path;
+    }
+}
+
+void msaaCheckEnd() {
+    if (s_msaaMarker.empty()) return;
+    std::error_code ec;
+    std::filesystem::remove(s_msaaMarker, ec);
+    s_msaaMarker.clear();
+}
+
+void logCallback(AuroraLogLevel level, const char* module, const char* message, unsigned int len);
+
+void msaaCheckFrame(u64 frames) {
+    if (frames == 1 && !s_msaaNote.empty()) toast(s_msaaNote, 8.0);
+    if (s_msaaMarker.empty()) return;
+    if (frames == 1) {
+        static const char* test = getenv("R2_MSAA_CHECK_TEST");
+        if (test && !strcmp(test, "hang")) {
+            logf("gfx", "R2_MSAA_CHECK_TEST: ending as a frozen PC would (the marker stays)");
+            quit(3);
+        }
+        if (test && !strcmp(test, "lost")) {
+            const char* m = "Device lost: R2_MSAA_CHECK_TEST (as DXGI_ERROR_DEVICE_HUNG)";
+            logCallback(LOG_FATAL, "aurora::gpu", m, unsigned(strlen(m)));
+        }
+    }
+    if (frames >= 180) {
+        msaaCheckEnd();
+        logf("gfx", "4x MSAA: the game's first pictures shown");
+    }
+}
+
 void logCallback(AuroraLogLevel level, const char* module, const char* message, unsigned int len) {
     static const char* names[] = {"debug", "info", "warn", "error", "fatal"};
     static const bool debug = envFlag("R2_AURORA_DEBUG");
     if (level == LOG_DEBUG && !debug) return;
     logf("aurora", "%s %s: %.*s", names[level], module, int(len), message);
-    if (level == LOG_FATAL) fatal("Aurora: %.*s", int(len), message);
+    if (level == LOG_FATAL) {
+        const std::string m(message, len);
+        if (!s_msaaMarker.empty() && m.find("Device lost") != std::string::npos) {
+            msaaCheckEnd();
+            msaaOff("the graphics device was lost with 4x MSAA before the game's first pictures");
+        }
+        fatal("Aurora: %.*s", int(len), message);
+    }
 }
 
 }  // namespace
+
+void msaaCheckCleanExit() { msaaCheckEnd(); }
 
 bool init(int argc, char** argv, std::string& disc, const std::string& discNote) {
     AuroraConfig cfg{};
@@ -2039,7 +2170,7 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
     cfg.desiredBackend = BACKEND_AUTO;
 #ifdef __PROSPERO__
     // PS5: no window; the console's display through VK_KHR_display (Dawn's PS5 surface source, patches/dawn,
-    // and Aurora's, patches/aurora/0054): 1920x1080 at 59.94 Hz, else the display's first mode (logged)
+    // and Aurora's, patches/aurora/0059): 1920x1080 at 59.94 Hz, else the display's first mode (logged)
     cfg.desiredBackend = BACKEND_VULKAN;
     cfg.surface.type = AURORA_SURFACE_PS5_DISPLAY_PLANE;
     cfg.surface.width = 1920;
@@ -2053,6 +2184,7 @@ bool init(int argc, char** argv, std::string& disc, const std::string& discNote)
     SDL_SetHint(SDL_HINT_AUDIO_CHANNELS, "2");
     SDL_SetHint(SDL_HINT_AUDIO_FORMAT, "F32");
 #endif
+    msaaCheckBegin();  // (a start with 4x MSAA that froze last time: off now)
     cfg.msaa = settings::get().msaa >= 4 ? 4 : 1;  // (WebGPU: 1 or 4 samples)
     cfg.vsync = false;  // the game paces itself on the emulated retrace
     s_testClear = envFlag("R2_GFX_TEST");
@@ -2238,28 +2370,134 @@ std::string stats() {
     return out;
 }
 
-// The game's frame snapshot (hle_XfbToTexture): an EFB copy to a texture, made through the same
-// path as the game's own copies (onCommand: the bridge's bookkeeping, then Aurora), with the
-// game's copy registers put back after it.
-bool snapshotFrameToTexture(u32 addr, u32 w, u32 h) {
-    if (!s_inFrame && !s_frames) return false;
-    auto bp = [](u32 v) {
-        const u8 cmd[5] = {0x61, u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v)};
-        onCommand(cmd, sizeof cmd);
-    };
-    const u32 saved[4] = {s_bp[0x49], s_bp[0x4A], s_bp[0x4B], s_bp[0x4D]};
-    logf("gfx", "frame snapshot to %08X (%ux%u RGB565) from the EFB; %u draws in the frame so far", addr, w, h, s_frameDraws);
-    bp(0xFEFFFFFFu);
-    bp(0x49000000u);                                                     // source: from the top left
-    bp(0x4A000000u | ((w - 1) & 0x3FF) | (((h - 1) & 0x3FF) << 10));     // w x h
-    bp(0x4B000000u | ((addr & 0x1FFFFFFF) >> 5));                        // destination
-    bp(0x4D000000u | ((w + 3) / 4));                                     // a row of 4x4 tiles of 32 bytes, in 32-byte lines
-    bp(0x52000000u | (4u << 4) | 3u);                                    // RGB565, clamped at the top and bottom; no clear
-    bp(0x49000000u | (saved[0] & 0xFFFFFF));
-    bp(0x4A000000u | (saved[1] & 0xFFFFFF));
-    bp(0x4B000000u | (saved[2] & 0xFFFFFF));
-    bp(0x4D000000u | (saved[3] & 0xFFFFFF));
-    return true;
+struct CodecPicture {
+    std::vector<u8> pixels;
+    u32 width = 0, height = 0;
+    aurora::texture::ReplacementRegistration registration;
+};
+static CodecPicture s_codecPicture;
+
+static void clearCodecPicture() {
+    if (s_codecPicture.registration.id) {
+        fifo::drain();
+        aurora::texture::unregister_replacement(s_codecPicture.registration);
+    }
+    s_codecPicture = {};
+}
+
+static void captureCodecPicture(const u8* pixels, u32 pitch, u32 width, u32 height, bool bgra) {
+    auto& pic = s_codecPicture;
+    pic.width = (width + 1) / 2;
+    pic.height = (height + 1) / 2;
+    pic.pixels.resize(size_t(pic.width) * pic.height * 4);
+    for (u32 y = 0; y < pic.height; ++y) {
+        const auto* row0 = pixels + size_t(y * 2) * pitch;
+        const auto* row1 = pixels + size_t(std::min(2 * y + 1, height - 1)) * pitch;
+        auto* out = pic.pixels.data() + size_t(y) * pic.width * 4;
+        for (u32 x = 0; x < pic.width; ++x, out += 4) {
+            const u32 left = 2 * x * 4, right = std::min(2 * x + 1, width - 1) * 4;
+            for (u32 c = 0; c < 3; ++c) {
+                const u32 i = bgra ? 2 - c : c;
+                const u8 value = (row0[left + i] + row0[right + i] + row1[left + i] + row1[right + i] + 2) / 4;
+                // Match the RGB565 precision of the guest texture.
+                out[c] = c == 1 ? (value & 0xfc) | (value >> 6) : (value & 0xf8) | (value >> 5);
+            }
+            out[3] = 255;
+        }
+    }
+}
+
+// Guest XFB memory stores native-resolution Y0 Cb Y1 Cr pairs.
+void readXfbToRam(u32 addr, u32 width, u32 height) {
+    clearCodecPicture();
+    if (!s_enabled || !s_xfb || !width || !height || (width & 1) || width > 1024 || height > 1024) return;
+    auto* dest = physPtr(addr, width * height * 2);
+    if (!dest) return;
+    fifo::drain();
+    const auto xfb = aurora::gfx::detail::xfb_at(addr & 0x3FFFFFFF);
+    if (!xfb.texture) return;
+    // The current frame may still contain the copy we need to read.
+    if (s_hasDisplayCopy) endFrame();
+    aurora::gfx::synchronize();
+    using namespace aurora::webgpu;
+    const u32 pitch = (xfb.size.width * 4 + 255) & ~255u;
+    const size_t bytes = size_t(pitch) * xfb.size.height;
+    const wgpu::BufferDescriptor desc{.label = "CPU XFB read", .usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead,
+                                      .size = bytes};
+    auto buffer = g_device.CreateBuffer(&desc);
+    auto encoder = g_device.CreateCommandEncoder();
+    const wgpu::TexelCopyTextureInfo src{.texture = xfb.texture};
+    const wgpu::TexelCopyBufferInfo dst{.layout = {.bytesPerRow = pitch}, .buffer = buffer};
+    encoder.CopyTextureToBuffer(&src, &dst, &xfb.size);
+    auto commands = encoder.Finish();
+    g_queue.Submit(1, &commands);
+    const auto future = buffer.MapAsync(wgpu::MapMode::Read, 0, bytes, wgpu::CallbackMode::WaitAnyOnly,
+                                        [](wgpu::MapAsyncStatus, wgpu::StringView) {});
+    while (g_instance.WaitAny(future, 100'000'000) == wgpu::WaitStatus::TimedOut) {}
+    if (buffer.GetMapState() != wgpu::BufferMapState::Mapped) {
+        logf("gfx", "could not map XFB %08X for CPU conversion", addr);
+        return;
+    }
+    const auto* pixels = static_cast<const u8*>(buffer.GetConstMappedRange());
+    const bool bgra = xfb.format == wgpu::TextureFormat::BGRA8Unorm;
+    for (u32 y = 0; y < height; ++y) {
+        const auto* row = pixels + size_t((2 * y + 1) * xfb.size.height / (2 * height)) * pitch;
+        for (u32 x = 0; x < width; x += 2) {
+            int rs = 0, gs = 0, bs = 0;
+            for (u32 i = 0; i < 2; ++i) {
+                const auto* pixel = row + 4 * ((2 * (x + i) + 1) * xfb.size.width / (2 * width));
+                const int r = pixel[bgra ? 2 : 0], g = pixel[1], b = pixel[bgra ? 0 : 2];
+                dest[2 * i] = 16 + ((66 * r + 129 * g + 25 * b + 128) >> 8);
+                rs += r;
+                gs += g;
+                bs += b;
+            }
+            dest[1] = 128 + ((-38 * rs - 74 * gs + 112 * bs + 256) >> 9);
+            dest[3] = 128 + ((112 * rs - 94 * gs - 18 * bs + 256) >> 9);
+            dest += 4;
+        }
+    }
+    captureCodecPicture(pixels, pitch, xfb.size.width, xfb.size.height, bgra);
+    buffer.Unmap();
+    logf("gfx", "read XFB %08X (%ux%u YUYV) for CPU conversion", addr, width, height);
+}
+
+void codecSnapshotWritten(u32 addr, u32 width, u32 height, bool black) {
+    if (!s_enabled) return;
+    addr &= 0x3FFFFFFF;
+    s_codecSnapshotAddr = addr;
+    if (black) clearCodecPicture();
+    auto& pic = s_codecPicture;
+    if (!pic.pixels.empty() && width && height && width <= 1024 && height <= 1024) {
+        const u32 bytes = textureBytes(GX_TF_RGB565, width, height, 1);
+        if (const auto* guest = physPtr(addr, bytes)) {
+            const aurora::texture::TextureSourceKey key{.textureHash = XXH64(guest, bytes, 0),
+                .width = width, .height = height, .format = GX_TF_RGB565};
+            pic.registration = aurora::texture::register_replacement(key,
+                {.bytes = pic.pixels, .width = pic.width, .height = pic.height, .mipCount = 1,
+                 .gxFormat = GX_TF_RGBA8_PC, .label = "Codec background"}, {.priority = 1000});
+            logf("gfx", "Codec background %ux%u at half framebuffer resolution (guest %ux%u)",
+                 pic.width, pic.height, width, height);
+        }
+    }
+    if (s_copyDests.erase(addr)) {
+        ensureFrame();
+        if (s_inFrame) {
+            aur(GX_AURORA_DESTROY_COPY_TEX);
+            fifo::write_u64(reinterpret_cast<u64>(physPtr(addr, 1)));
+        }
+    }
+    for (auto& texture : s_tex) texture.dirty = true;
+    // Recheck texture hashes on the next bind, even within the same frame.
+    for (auto& entry : s_texInfo) {
+        entry.second.hashTb = 0;
+        entry.second.frame = ~0ull;
+    }
+    s_codecTextureId = 0;
+    if (addr && width && height && width <= 1024 && height <= 1024) {
+        s_codecSnapshotImage = (GX_TF_RGB565 << 20) | ((height - 1) << 10) | (width - 1);
+        textureIdentity(addr, s_codecSnapshotImage, false, 1, physPtr(addr, 1), s_codecTextureId, s_codecTextureVersion);
+    }
 }
 
 u32 xfbLines() { return s_xfbLines; }
@@ -2330,7 +2568,13 @@ void bridgeLoadState(state::Reader& r) {
 
 void bridgeAfterLoad() {
     if (!s_enabled) return;
+    clearCodecPicture();
     const u32 mask = s_bpMask;
+    s_bpMask = 0xFFFFFF;
+    s_viewportWords = s_projectionWords = 0;
+    s_projShiftX = s_projShiftY = 0.f;
+    s_boxOffX = s_boxOffY = 0;
+    s_boxBiasSent = false;
     std::vector<u8> cmd;
     auto put32 = [&](u32 v) {
         for (int s = 24; s >= 0; s -= 8) cmd.push_back(u8(v >> s));
@@ -2356,6 +2600,7 @@ void bridgeAfterLoad() {
         onCommand(cmd.data(), u32(cmd.size()));
     }
     sendScissor();
+    sendViewport();
     sendProjection();
     if (mask != 0xFFFFFF) {  // the game's pending BP mask (its next write takes it)
         s_bpMask = mask;

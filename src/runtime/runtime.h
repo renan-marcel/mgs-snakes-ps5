@@ -51,12 +51,16 @@ u8* physPtr(u32 phys, u32 len);
 void vmFlushAll();
 void vmSetSdr1(u32 v);
 void vmAramReport();  // R2_VM_SLOTS: the game's ARAM swap slots
+// a VM address's host byte without running the game's pager (null: the page is not in memory);
+// store: as a store (sets the page's R/C bits so the pager keeps the change)
+u8* vmPeek(u32 a, bool store);
 
 // --- guest functions ------------------------------------------------------------------
 GuestFn lookupFn(u32 addr);
 GuestFn lookupOrig(u32 addr);  // translated body of a hooked function
 void tableInit();
 void interpret(Ctx& c, u32 addr);  // interp.cpp: code with no recompiled function
+void interpretFunction(Ctx& c, u32 addr);  // interp.cpp: a function, quietly (code_patch.cpp, codes)
 void profilerStart();  // profiler.cpp: R2_PROFILE=<seconds> (call on the guest's host thread)
 // profiler.cpp, always on: stall reports (no frame for 250 ms: where the game thread is) and a
 // perf line every 30 s. diagStart on the guest's host thread; diagFramePresented per frame.
@@ -128,6 +132,9 @@ bool discRead(u64 off, void* dst, u32 len);
 // is a "problem" here: the game starts from disc 1), -1 for anything else
 std::string discProblem(const std::string& path, std::string* what = nullptr, int* number = nullptr);
 std::string discFileAt(u64 off);  // "path+0xoffset" of the disc file containing off (debugging)
+// main.cpp: main.dol / a file of the disc in the drive, as stored (code_patch.cpp: the game's code)
+bool discReadDolData(std::string& out, std::string& err);
+bool discReadFileData(const std::string& path, std::string& out, std::string& err);
 // main.cpp: the two discs. The game starts from disc 1 and asks for disc 2 later; the port finds
 // disc 2 next to disc 1 and changes it without the player (hw.cpp diWantDisc).
 int discNumber();                  // the disc in the drive (0 = disc 1, 1 = disc 2)
@@ -197,19 +204,25 @@ void set(int item, bool on);  // applied at the game's next frame
 namespace gfx {
 bool menuOpen();  // gfx/menu.cpp: the settings menu has the controls (the game sees idle pads)
 bool launcherShowing();  // gfx/menu.cpp: the launcher is up (the game has not started)
-void toast(const std::string& text);  // gfx/menu.cpp: a short message on screen
+void toast(const std::string& text, double seconds = 2.5);  // gfx/menu.cpp: a short message on screen
 // gfx/touch.cpp: on-screen touch controls (Android): every SDL event, drawn inside a frame,
 // merged into port 1's PADStatus (false: not in use)
 void touchEvent(const void* sdlEvent);
 void touchDraw();
 bool touchApply(void* padStatus);
+void* menuFontHandle();           // gfx/menu.cpp: the menus' body font (an ImFont*; null before it loads)
+bool touchShown();                 // gfx/touch.cpp: the on-screen controls are on screen (or being arranged)
+bool touchEditing();               // gfx/touch.cpp: Arrange controls is on screen (it takes the touches and the back key)
+void touchEditStart();             // gfx/touch.cpp: Arrange controls (the menu closes first)
+void touchLayoutReset();           // gfx/touch.cpp: the default layout again
+void touchScriptTick();             // gfx/touch.cpp: R2_TOUCH_SCRIPT's fingers (test runs), before each poll
+void menuTouchScroll(float dy);     // gfx/menu.cpp: a finger dragged the menu's page this far (points)
 void setHudAnchoring(bool on);  // gfx/menu.cpp: widescreen HUD pieces at the screen edges (in flight)
 bool frameHadWorld();           // gfx/menu.cpp: the frame last shown drew the 3D scene (not an all-2D screen: the codec)
 u32 shadeRingSeenAt();          // gfx/gx_bridge.cpp: the retrace the crawl view's ring last drew (0: never)
 void noteWidenedAspect(float aspect);  // gfx/menu.cpp: a projection aspect a camera was widened to
-// gfx/gx_bridge.cpp: the EFB (the frame just shown) copied into an RGB565 texture at addr, w x h,
-// as the game's own GXCopyTex would; false if the bridge is not running
-bool snapshotFrameToTexture(u32 addr, u32 w, u32 h);
+void readXfbToRam(u32 addr, u32 width, u32 height);
+void codecSnapshotWritten(u32 addr, u32 width, u32 height, bool black);
 void buttonIconsUpdate();  // gfx/button_icons.cpp: Xbox / PlayStation button prompts per the setting, controller and bindings
 void buttonIconsNoteTexture(u32 fmt, u32 w, u32 h, const u8* data, u32 bytes);  // a bound texture (baked prompts)
 int buttonPromptStyle();  // gfx/button_icons.cpp: the prompts' buttons: -1 GameCube (the setting), 0 Xbox, 1 PlayStation
@@ -228,6 +241,8 @@ void poll();  // once per frame: Aurora pads/keyboard -> SI controller state
 void rumble(int chan, u32 cmd);  // SI motor bits: 0 stop, 1 rumble, 2 hard stop
 // the MGS2 button layout's View: the codec (the game's Start + A), sent for a moment (gfx/menu.cpp)
 void codecPress();
+// the pause screen opened or closed (the game's Start + B), sent for a moment (the touch controls' PAUSE)
+void pausePress();
 // the MGS2 button layout drives the game: chosen, and port 1 has a controller (as of the last poll)
 bool mgs2LayoutInUse();
 // a Master Collection keyboard layout is chosen and the keyboard or mouse was used last (prompts)

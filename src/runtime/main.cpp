@@ -77,6 +77,8 @@ static long gettid() { return long(pthread_getthreadid_np()); }  // (PS5: FreeBS
 #include "hw/musyx_dsp.h"
 #include "savestate.h"
 #include "table.h"
+#include "code_patch.h"
+#include "file_mods.h"
 
 #if !defined(_WIN32)
 // This program's file (Linux: /proc/self/exe; macOS: the loader's, inside Twin Snakes Recomp.app;
@@ -144,6 +146,7 @@ void fatal(const char* fmt, ...) {
 void quit(int code) {
     fflush(stdout);
     rt::cpuspeed::restore(false);  // (SteamOS: the CPU governor found at start)
+    if (code == 0) rt::gfx::msaaCheckCleanExit();  // (issue #14: no freeze at the game's first pictures)
     if (logw::active()) logw::finish(code);  // the last line ("exit <code> after h:mm:ss"), all of it in the file
     fflush(stderr);
 #ifdef _WIN32
@@ -497,7 +500,7 @@ bool discOpen(const std::string& path) {
 
 bool discRead(u64 off, void* dst, u32 len) {
     std::lock_guard lk(s_imageMutex);
-    return s_image && s_image->read(off, dst, len);
+    return s_image && filemods::read(*s_image, s_discNow, off, dst, len);  // (the disc with the file mods' files)
 }
 
 // The disc number (0 = disc 1) of a Twin Snakes image (USA, revision 0), or -1 for anything else.
@@ -566,7 +569,7 @@ bool discSetSecond(const std::string& path) {
 }
 
 static void loadFst();
-static void logDiscIdentity(const u8* hdr);
+static bool logDiscIdentity(const u8* hdr);
 
 // Put disc number (0 = disc 1) in the drive: false if that image is not known or cannot be opened.
 bool discInsert(int number) {
@@ -666,6 +669,22 @@ static void loadFst() {
         if (e[0]) dirs.push_back({path + "/", be32(e + 8)});
         else s_files.push_back({path, be32(e + 4), be32(e + 8)});
     }
+}
+
+bool discReadDolData(std::string& out, std::string& err) {
+    if (!s_image) {
+        err = "no disc";
+        return false;
+    }
+    return disc::readDol(*s_image, out, err);
+}
+bool discReadFileData(const std::string& path, std::string& out, std::string& err) {
+    if (!s_image) {
+        err = "no disc";
+        return false;
+    }
+    if (filemods::replacement(s_discNow, path, out)) return true;  // (the game loads a mod's file)
+    return disc::readFile(*s_image, path, out, err);
 }
 
 std::string discFileAt(u64 off) {
@@ -842,25 +861,28 @@ static u64 fnv1a64(const u8* p, size_t n) {
     for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 0x100000001B3ull;
     return h;
 }
-static void logDiscIdentity(const u8* hdr) {
+static bool logDiscIdentity(const u8* hdr) {
     const char region = char(hdr[3]);
     const char* rname = region == 'E' ? "USA" : region == 'P' ? "Europe" : region == 'J' ? "Japan" : region == 'K' ? "Korea" : "?";
     char title[0x41] = {};
     memcpy(title, hdr + 0x20, 0x40);
     logf("disc", "%.6s \"%s\", %s, disc %u, revision %u", reinterpret_cast<const char*>(hdr), title, rname, hdr[6] + 1u, hdr[7]);
-    if (!s_image) return;
-    std::string data, err;
-    std::string what = "main.dol";
-    bool same = disc::readDol(*s_image, data, err) &&
-                fnv1a64(reinterpret_cast<const u8*>(data.data()), data.size()) == g_dolHash;
-    for (const RelModule* m = g_relModules; same && m->path; m++) {
-        what += std::string(", ") + m->path;
-        same = disc::readFile(*s_image, m->path, data, err) &&
-               fnv1a64(reinterpret_cast<const u8*>(data.data()), data.size()) == m->hash;
+    if (!s_image) return true;
+    // (with file mods: the files the game loads, a mod's module included)
+    std::string data, err, all = "main.dol", differ;
+    if (!discReadDolData(data, err) || fnv1a64(reinterpret_cast<const u8*>(data.data()), data.size()) != g_dolHash)
+        differ = "main.dol";
+    for (const RelModule* m = g_relModules; m->path; m++) {
+        all += std::string(", ") + m->path;
+        if (!discReadFileData(m->path, data, err) || fnv1a64(reinterpret_cast<const u8*>(data.data()), data.size()) != m->hash)
+            differ += (differ.empty() ? "" : ", ") + std::string(m->path);
     }
-    if (same) logf("disc", "the recompiled code was made from this disc (%s match)", what.c_str());
-    else logf("disc", "error: this disc's %s differ from the ones this build was made from: rebuild from this disc%s%s", what.c_str(),
+    if (differ.empty()) logf("disc", "the recompiled code was made from this disc (%s match)", all.c_str());
+    else logf("disc", "this disc's %s %s not the one%s this build was made from%s%s: the functions that differ run in the "
+                      "interpreter (a patched disc or a file mod?)",
+              differ.c_str(), differ.find(',') == std::string::npos ? "is" : "are", differ.find(',') == std::string::npos ? "" : "s",
               err.empty() ? "" : ": ", err.c_str());
+    return differ.empty();
 }
 
 // Load main.dol and set up low memory the way the IPL and apploader leave it.
@@ -872,7 +894,8 @@ static u32 bootDisc() {
     // (R2_BOOT_DISC2: a test of the disc change the other way round - booted from disc 2, the game
     // asks for disc 1 when a new game starts at the dock)
     if (hdr[6] != s_discNow) fatal("this is disc %u of The Twin Snakes: the game starts from disc 1", hdr[6] + 1u);
-    logDiscIdentity(hdr);
+    filemods::gameStarted();
+    codepatch::boot(logDiscIdentity(hdr));
     const u32 dolOff = be32(hdr + 0x420), fstOff = be32(hdr + 0x424), fstSize = be32(hdr + 0x428),
               fstMax = be32(hdr + 0x42C);
 
@@ -1236,6 +1259,7 @@ int main(int argc, char** argv) {
             }
         }).detach();
     }
+    traceFlagsApply();
     eventsInit();
     logSessionHeader(argc, argv);
     rt::sysinfo::logStart();
@@ -1246,6 +1270,7 @@ int main(int argc, char** argv) {
             quit(mods::importCommandLine(argv[i][16] ? argv[i] + 17 : ""));
     }
     mods::codesInit();  // cheat codes (codes.ini), applied every retrace
+    filemods::init();   // file mods (user/mods): the disc's files they replace
     rt::update::init();  // a newer release on GitHub? (setting check_updates; a worker thread)
     rt::discord::init();  // Discord Rich Presence (setting discord_presence; a worker thread)
     rt::cpuspeed::init();  // SteamOS: full CPU speed while the game runs (setting full_cpu_speed)
@@ -1319,6 +1344,10 @@ int main(int argc, char** argv) {
     audio::init();
     hwInit();
     c.msr = 0x2032;  // FP, IR, DR, RI; interrupts off until the OS enables them
+    // the codes once before the game starts, as a Gecko loader applies them on the console (some
+    // change code that runs before the first retrace), and the code they changed checked at once
+    mods::codesBoot();
+    codepatch::checkNow();
     logf("boot", "%u recompiled functions; jumping to %s", g_funcCount, describeAddr(entry).c_str());
     threadsRun(entry);  // the boot fiber runs the game; this thread only takes save states now
 }
