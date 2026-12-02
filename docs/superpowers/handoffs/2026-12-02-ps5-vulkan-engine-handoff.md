@@ -123,9 +123,12 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   low" in the log); FrameGen freed when off or memory low. Console: menu open 0 made, resumes after; owner:
   "Continuou fluida". Host tests 30/30.
 
+- Task 5 done (fec8d59): Sharpness works: `fg/fg_sharpen.comp` (ours, MIT, contrast-adaptive after the CAS idea),
+  `FrameGen::sharpen` on made, newest and pass-through frames (also with frame generation off and the menu open).
+  Self-test (`R2_FG_SELFTEST=1`): edge 0.200 -> 0.263 at 100, unchanged at 0 (0.0020). 120 Hz, 100: 0 late. Owner: ok.
+
 ## Next
 
-- **M2 Task 5**: sharpness (RCAS-style pass after synth, the Sharpness row works; today it only saves).
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.
 - Then the performance validation the owner asked for (Dock, r2vk vs Dawn, profile off), the whole-branch review,
   and M3 (FSR 3.1).
@@ -134,7 +137,7 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 ## Open issues
 
 - Loading save-state slot 1 ("Create + L1") ends in FATAL guest read of 00000000 (likely a state from another build).
-- r2_env.txt on the console holds `R2_VK_PROFILE=1`: remove it for normal play/measurements.
+- r2_env.txt on the console: only a comment now (profile and self-test off).
 
 - 4x MSAA on r2vk: game thread 80–87% busy, frames lost (Dock); Dawn at 4x not measured.
 - Resize without leak (Review Focus 5 / Task 8 Step 3): internal resolution x10 not measured yet.
