@@ -1,0 +1,32 @@
+# r2vk: the PS5's WebGPU engine (R2_PS5_ENGINE=vulkan). Our implementation, on Vulkan (RADV), of the wgpu* C
+# functions of Dawn's webgpu.h that Aurora, ImGui's WebGPU backend and the port reach; linked in Dawn's place
+# (patches/aurora/0062). Dawn is still configured: its headers (dawncpp_headers) and Tint (WGSL to SPIR-V).
+# docs/superpowers/specs/2026-12-02-ps5-vulkan-engine-design.md
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# (Dawn was fetched in Aurora's scope: its folders come from FetchContent's global properties)
+include(FetchContent)
+FetchContent_GetProperties(dawn)
+set(R2VK_WEBGPU_H "${dawn_BINARY_DIR}/gen/include/dawn/webgpu.h")
+set(R2VK_STUBS_CPP "${CMAKE_CURRENT_BINARY_DIR}/stubs.gen.cpp")
+
+add_library(r2vk STATIC
+    core.cpp)
+# R2VK_STUBS OFF: no stubs, so the link names every function still missing (how api.txt was measured)
+option(R2VK_STUBS "r2vk: stub the webgpu.h functions not implemented yet" ON)
+if(R2VK_STUBS)
+    # Every webgpu.h function not listed in implemented.txt: logs "r2vk: unimplemented <name>" and aborts
+    add_custom_command(OUTPUT "${R2VK_STUBS_CPP}"
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-stubs.py" "${R2VK_WEBGPU_H}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/implemented.txt" "${R2VK_STUBS_CPP}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen-stubs.py" "${CMAKE_CURRENT_SOURCE_DIR}/implemented.txt"
+                dawn_headers
+        COMMENT "r2vk: stubs for the webgpu.h functions not implemented yet")
+    target_sources(r2vk PRIVATE "${R2VK_STUBS_CPP}")
+endif()
+target_compile_features(r2vk PRIVATE cxx_std_20)
+target_compile_options(r2vk PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+target_include_directories(r2vk PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${DAWN_THIRD_PARTY_DIR}/vulkan-headers/src/include"
+                                        "${CMAKE_SOURCE_DIR}/extern/vma/include")
+# dawncpp_headers is Dawn's header-only target (webgpu.h, webgpu_cpp.h): nothing of Dawn's own is linked
+target_link_libraries(r2vk PUBLIC dawncpp_headers PRIVATE tint_api tint_lang_wgsl_reader tint_lang_spirv_writer)

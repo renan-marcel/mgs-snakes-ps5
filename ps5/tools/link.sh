@@ -60,7 +60,7 @@ fi
 link() {
     "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" "$@" \
         --version-script "$native/app-symbols.map" --version-script "$work/link/local.map" \
-        --exclude-libs=ALL --gc-sections \
+        --exclude-libs=ALL --gc-sections --error-limit=0 \
         -e _start -Map="$work/link/title.map" -o "$work/link/llvm-pie.elf" \
         "$work/link/obj/app_crt.o" "${inputs[@]}" \
         "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" \

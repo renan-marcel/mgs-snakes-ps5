@@ -17,6 +17,11 @@ foreach(target aurora_core aurora_gx aurora_vi aurora_pad aurora_si aurora_gd au
     endif()
 endforeach()
 
+# r2vk, the WebGPU engine on Vulkan, when chosen (the top-level CMakeLists.txt's R2_PS5_ENGINE)
+if(R2_PS5_ENGINE STREQUAL "vulkan")
+    add_subdirectory(r2vk)
+endif()
+
 add_library(ps5_platform STATIC platform/platform.c platform/ps5_libc.c platform/logfile.c)
 target_include_directories(ps5_platform PUBLIC platform)
 

@@ -1,0 +1,2 @@
+# r2vk: the webgpu.h functions r2vk defines itself (one per line). Every other one is a stub that logs
+# "r2vk: unimplemented <name>" and aborts (tools/gen-stubs.py).

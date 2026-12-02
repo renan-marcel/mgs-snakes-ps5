@@ -1,0 +1,63 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -36,6 +36,10 @@
+ set_property(CACHE AURORA_DAWN_PROVIDER PROPERTY STRINGS auto vendor system package)
+ set(AURORA_DAWN_LINKAGE "${_default_linkage}" CACHE STRING "Dawn linkage type preference")
+ set_property(CACHE AURORA_DAWN_LINKAGE PROPERTY STRINGS shared static)
++# The WebGPU implementation linked in Dawn's place (Dawn still provides the headers); without Dawn's extensions
++# (toggles, cache callbacks, its instance descriptor) when AURORA_WEBGPU_DAWN is OFF
++set(AURORA_WEBGPU_TARGET dawn::webgpu_dawn CACHE STRING "WebGPU implementation to link")
++option(AURORA_WEBGPU_DAWN "Use Dawn-only WebGPU extensions" ON)
+ 
+ # SDL3
+ set(AURORA_SDL3_PROVIDER "${_default_provider}" CACHE STRING
+--- a/cmake/aurora_core.cmake
++++ b/cmake/aurora_core.cmake
+@@ -87,7 +87,10 @@
+ endif ()
+ 
+ if (AURORA_ENABLE_GX)
+-    target_compile_definitions(aurora_core PUBLIC AURORA_ENABLE_GX WEBGPU_DAWN)
++    target_compile_definitions(aurora_core PUBLIC AURORA_ENABLE_GX)
++    if (AURORA_WEBGPU_DAWN)
++        target_compile_definitions(aurora_core PUBLIC WEBGPU_DAWN)
++    endif ()
+     target_sources(aurora_core PRIVATE
+             lib/webgpu/gpu.cpp
+             lib/webgpu/gpu_cache.cpp
+@@ -98,7 +101,7 @@
+     if (CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+         set_source_files_properties(lib/dawn/TracyPlatform.cpp PROPERTIES COMPILE_FLAGS -fno-rtti)
+     endif ()
+-    target_link_libraries(aurora_core PRIVATE dawn::webgpu_dawn)
++    target_link_libraries(aurora_core PRIVATE ${AURORA_WEBGPU_TARGET})
+     if (DAWN_ENABLE_VULKAN)
+         target_compile_definitions(aurora_core PRIVATE DAWN_ENABLE_BACKEND_VULKAN)
+     endif ()
+--- a/cmake/aurora_gx.cmake
++++ b/cmake/aurora_gx.cmake
+@@ -57,9 +57,11 @@
+ add_library(aurora::gx ALIAS aurora_gx)
+ set_target_properties(aurora_gx PROPERTIES FOLDER "aurora")
+ 
+-target_link_libraries(aurora_gx PUBLIC aurora::core dawn::webgpu_dawn xxHash::xxhash)
++target_link_libraries(aurora_gx PUBLIC aurora::core ${AURORA_WEBGPU_TARGET} xxHash::xxhash)
+ target_link_libraries(aurora_gx PRIVATE absl::btree absl::flat_hash_map sqlite3 Tracy::TracyClient PNG::PNG)
+-target_compile_definitions(aurora_gx PRIVATE WEBGPU_DAWN)
++if (AURORA_WEBGPU_DAWN)
++    target_compile_definitions(aurora_gx PRIVATE WEBGPU_DAWN)
++endif ()
+ 
+ if (AURORA_ENABLE_RMLUI)
+     target_sources(aurora_gx PRIVATE
+--- a/cmake/AuroraDearImguiProvider.cmake
++++ b/cmake/AuroraDearImguiProvider.cmake
+@@ -27,7 +27,7 @@
+                 ${imgui_SOURCE_DIR}/backends/imgui_impl_wgpu.cpp
+         )
+         target_compile_definitions(imgui_backends PRIVATE IMGUI_IMPL_WEBGPU_BACKEND_DAWN)
+-        target_link_libraries(imgui_backends PRIVATE imgui ${AURORA_SDL3_TARGET} dawn::webgpu_dawn)
++        target_link_libraries(imgui_backends PRIVATE imgui ${AURORA_SDL3_TARGET} ${AURORA_WEBGPU_TARGET})
+         target_link_libraries(imgui PUBLIC imgui_backends imgui_headers)
+ 
+         if (TARGET Freetype::Freetype)
