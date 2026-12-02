@@ -55,9 +55,12 @@ void retire(WGPUDeviceImpl* device) {
         device->freeFences.push_back(front.fence);
         vk::FreeCommandBuffers(device->device, device->pool, 1, &front.commands);
         auto keep = std::move(front.keep);  // (released after the pop: a destructor may defer more work)
+        auto done = std::move(front.done);
         device->inFlight.pop_front();
         keep.clear();
+        for (auto& work : done) work();
     }
+    device->ring.retire(device->completed);
     while (!device->deferred.empty() && device->deferred.front().first <= device->completed) {
         auto work = std::move(device->deferred.front().second);
         device->deferred.pop_front();
@@ -164,4 +167,6 @@ R2VK_REFCOUNT(TextureView)
 R2VK_REFCOUNT(CommandEncoder)
 R2VK_REFCOUNT(CommandBuffer)
 R2VK_REFCOUNT(RenderPassEncoder)
+R2VK_REFCOUNT(Buffer)
+R2VK_REFCOUNT(Sampler)
 #undef R2VK_REFCOUNT

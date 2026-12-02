@@ -1,8 +1,108 @@
-// r2vk: the queue: submissions (the encoders' lists recorded into Vulkan, in order), fences, work-done futures.
+// r2vk: the queue: submissions (the encoders' lists recorded into Vulkan, in order), fences, work-done futures,
+// and writes (WriteBuffer, WriteTexture: the data into the upload ring now, the copy recorded first at the next
+// submission).
+#include <cstring>
+
 #include "core.h"
 #include "objects.h"
+#include "vk_mem_alloc.h"
 
 using namespace r2vk;
+
+namespace {
+
+// Room for `size` bytes of upload data for the next submission: in the ring, or in a buffer of its own (freed
+// after that submission) when the ring has no room
+struct Upload {
+    VkBuffer buffer;
+    VkDeviceSize offset;
+    uint8_t* data;
+};
+
+bool upload(WGPUDeviceImpl* device, size_t size, size_t align, Upload& out) {
+    if (!device->staging) {
+        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        info.size = device->ring.size();
+        info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        VmaAllocationCreateInfo alloc{};
+        alloc.usage = VMA_MEMORY_USAGE_AUTO;
+        alloc.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+        VmaAllocationInfo got{};
+        if (vmaCreateBuffer(device->vma, &info, &alloc, &device->staging, &device->stagingAllocation, &got) !=
+            VK_SUCCESS) {
+            device->staging = VK_NULL_HANDLE;
+            error(device, WGPUErrorType_OutOfMemory, "the upload ring (%zu bytes)", device->ring.size());
+            return false;
+        }
+        device->stagingData = static_cast<uint8_t*>(got.pMappedData);
+    }
+    if (auto at = device->ring.alloc(size, align, device->submitted + 1)) {
+        out = {device->staging, *at, device->stagingData + *at};
+        return true;
+    }
+    VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    info.size = size;
+    info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo alloc{};
+    alloc.usage = VMA_MEMORY_USAGE_AUTO;
+    alloc.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+    VmaAllocationInfo got{};
+    VkBuffer buffer;
+    VmaAllocation allocation;
+    if (vmaCreateBuffer(device->vma, &info, &alloc, &buffer, &allocation, &got) != VK_SUCCESS) {
+        error(device, WGPUErrorType_OutOfMemory, "an upload of %zu bytes", size);
+        return false;
+    }
+    VmaAllocator vma = device->vma;
+    device->pendingDone.push_back([vma, buffer, allocation] { vmaDestroyBuffer(vma, buffer, allocation); });
+    out = {buffer, 0, static_cast<uint8_t*>(got.pMappedData)};
+    return true;
+}
+
+}  // namespace
+
+void wgpuQueueWriteBuffer(WGPUQueue queue, WGPUBuffer buffer, uint64_t bufferOffset, const void* data, size_t size) {
+    Lock lock(bigLock());
+    WGPUDeviceImpl* device = queue->device;
+    if (size == 0 || !buffer->buffer) return;
+    Upload u;
+    if (!upload(device, size, 16, u)) return;
+    std::memcpy(u.data, data, size);
+    device->pendingKeep.emplace_back(buffer);
+    device->pendingWrites.push_back([buffer, u, bufferOffset, size](VkCommandBuffer cb) {
+        std::vector<VkBufferMemoryBarrier2> buffers;
+        buffer->track.use(buffer->buffer, Use::CopyDst, buffers);
+        barriers(cb, {}, buffers);
+        const VkBufferCopy region{u.offset, bufferOffset, size};
+        vk::CmdCopyBuffer(cb, u.buffer, buffer->buffer, 1, &region);
+    });
+}
+
+void wgpuQueueWriteTexture(WGPUQueue queue, const WGPUTexelCopyTextureInfo* destination, const void* data,
+                           size_t dataSize, const WGPUTexelCopyBufferLayout* dataLayout, const WGPUExtent3D* writeSize) {
+    Lock lock(bigLock());
+    WGPUDeviceImpl* device = queue->device;
+    WGPUTextureImpl* t = destination->texture;
+    if (!t->image || !writeSize->width || !writeSize->height || !writeSize->depthOrArrayLayers) return;
+    const uint64_t bytes = requiredBytes(*dataLayout, t->format, *writeSize);
+    if (bytes == 0 || dataLayout->offset + bytes > dataSize) {
+        error(device, WGPUErrorType_Validation, "WriteTexture: %llu bytes at %llu needed, %zu given",
+              (unsigned long long)bytes, (unsigned long long)dataLayout->offset, dataSize);
+        return;
+    }
+    Upload u;
+    if (!upload(device, size_t(bytes), 16, u)) return;
+    std::memcpy(u.data, static_cast<const uint8_t*>(data) + dataLayout->offset, size_t(bytes));
+    const VkBufferImageCopy region = bufferImageRegion(u.offset, *dataLayout, *destination, *writeSize);
+    const SubRange range = copyRange(*destination, *writeSize);
+    device->pendingKeep.emplace_back(t);
+    device->pendingWrites.push_back([t, u, region, range](VkCommandBuffer cb) {
+        std::vector<VkImageMemoryBarrier2> images;
+        t->track.use(t->image, range, Use::CopyDst, images);
+        barriers(cb, images, {});
+        vk::CmdCopyBufferToImage(cb, u.buffer, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    });
+}
 
 namespace r2vk {
 
@@ -49,6 +149,19 @@ void wgpuQueueSubmit(WGPUQueue queue, size_t commandCount, const WGPUCommandBuff
         WGPUCommandBufferImpl* c = commands[i];
         for (auto& cmd : c->cmds) cmd(cb);
         flight.keep.emplace_back(c);  // (its commands and references, until the fence)
+    }
+    flight.done = std::move(device->pendingDone);
+    device->pendingDone.clear();
+    {  // Everything written is visible to the host once the fence signals (MapAsync reads, objects.h)
+        VkMemoryBarrier2 host{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        host.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        host.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+        host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+        VkDependencyInfo info{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        info.memoryBarrierCount = 1;
+        info.pMemoryBarriers = &host;
+        vk::CmdPipelineBarrier2(cb, &info);
     }
     vk::EndCommandBuffer(cb);
 

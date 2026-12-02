@@ -27,6 +27,7 @@
 #include <webgpu/webgpu.h>
 
 #include "formats.h"
+#include "staging.h"
 #include "tracker.h"
 #include "vk.h"
 
@@ -111,6 +112,7 @@ struct WGPUAdapterImpl : r2vk::RefCounted {
 };
 
 struct WGPUSurfaceImpl;
+struct WGPUSamplerImpl;
 
 struct WGPUDeviceImpl : r2vk::RefCounted {
     WGPUInstanceImpl* instance = nullptr;
@@ -135,6 +137,7 @@ struct WGPUDeviceImpl : r2vk::RefCounted {
         VkCommandBuffer commands;
         std::vector<r2vk::Ref<r2vk::RefCounted>> keep;  // what the commands use
         std::vector<std::function<void(VkCommandBuffer)>> writes;  // the queue writes recorded (their staging)
+        std::vector<std::function<void()>> done;                    // run when the fence signals
     };
     std::deque<InFlight> inFlight;
     std::vector<VkFence> freeFences;
@@ -143,10 +146,43 @@ struct WGPUDeviceImpl : r2vk::RefCounted {
     // Queue writes (WriteBuffer, WriteTexture) not submitted yet: recorded first at the next submission
     std::vector<std::function<void(VkCommandBuffer)>> pendingWrites;
     std::vector<r2vk::Ref<r2vk::RefCounted>> pendingKeep;
+    std::vector<std::function<void()>> pendingDone;  // (one-off staging buffers, freed after that submission)
+
+    // The upload ring: one host-visible buffer, persistently mapped (staging.h; 32 MiB)
+    r2vk::Ring ring{32u << 20};
+    VkBuffer staging = VK_NULL_HANDLE;
+    VmaAllocation stagingAllocation = nullptr;
+    uint8_t* stagingData = nullptr;
+
+    // Samplers by descriptor (Aurora asks for the same few again and again)
+    std::unordered_map<std::string, r2vk::Ref<WGPUSamplerImpl>> samplers;
 
     // Surfaces with an image acquired that no submission waited for yet
     std::vector<WGPUSurfaceImpl*> acquired;
     ~WGPUDeviceImpl() override;
+};
+
+struct WGPUBufferImpl : r2vk::RefCounted {
+    WGPUDeviceImpl* device = nullptr;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VmaAllocation allocation = nullptr;
+    uint64_t size = 0;
+    WGPUBufferUsage usage = 0;
+    uint8_t* mapped = nullptr;      // host-visible buffers (MapRead / MapWrite): mapped for their whole life
+    std::vector<uint8_t> shadow;    // mappedAtCreation of a buffer the host cannot see: copied in at Unmap
+    WGPUBufferMapState mapState = WGPUBufferMapState_Unmapped;
+    WGPUMapMode mapMode = WGPUMapMode_None;
+    uint64_t mapFuture = 0;         // the MapAsync future while pending
+    r2vk::BufferTrack track;
+    bool destroyed = false;
+    void destroy();
+    ~WGPUBufferImpl() override;
+};
+
+struct WGPUSamplerImpl : r2vk::RefCounted {
+    WGPUDeviceImpl* device = nullptr;
+    VkSampler sampler = VK_NULL_HANDLE;
+    ~WGPUSamplerImpl() override;
 };
 
 struct WGPUQueueImpl : r2vk::RefCounted {
@@ -281,6 +317,13 @@ void fireReady(WGPUInstanceImpl* instance, bool processEvents);
 VkCommandBuffer beginCommands(WGPUDeviceImpl* device);
 // A fence from the free list (unsignaled)
 VkFence takeFence(WGPUDeviceImpl* device);
+
+// Texture copies: the Vulkan region of a buffer <-> texture copy (bufferOffset: where `layout.offset` is in the
+// Vulkan buffer), the subresources a copy touches, and the bytes a layout needs for `size`
+VkBufferImageCopy bufferImageRegion(VkDeviceSize bufferOffset, const WGPUTexelCopyBufferLayout& layout,
+                                    const WGPUTexelCopyTextureInfo& texture, const WGPUExtent3D& size);
+SubRange copyRange(const WGPUTexelCopyTextureInfo& texture, const WGPUExtent3D& size);
+uint64_t requiredBytes(const WGPUTexelCopyBufferLayout& layout, WGPUTextureFormat format, const WGPUExtent3D& size);
 
 // Usage and format conversions
 VkImageUsageFlags imageUsage(WGPUTextureUsage usage, WGPUTextureFormat format);

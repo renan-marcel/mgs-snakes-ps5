@@ -86,6 +86,12 @@ WGPUDeviceImpl::~WGPUDeviceImpl() {
         deferred.front().second();
         deferred.pop_front();
     }
+    samplers.clear();
+    if (staging) vmaDestroyBuffer(vma, staging, stagingAllocation);
+    while (!deferred.empty()) {  // (the samplers')
+        deferred.front().second();
+        deferred.pop_front();
+    }
     for (VkFence f : freeFences) vk::DestroyFence(device, f, nullptr);
     if (pool) vk::DestroyCommandPool(device, pool, nullptr);
     if (vma) vmaDestroyAllocator(vma);

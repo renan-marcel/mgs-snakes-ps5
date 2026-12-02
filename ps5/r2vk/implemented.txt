@@ -53,3 +53,26 @@ wgpuDeviceCreateCommandEncoder
 wgpuCommandEncoderBeginRenderPass
 wgpuRenderPassEncoderEnd
 wgpuCommandEncoderFinish
+# resources.cpp
+wgpuDeviceCreateBuffer
+wgpuBufferDestroy
+wgpuBufferGetMapState
+wgpuBufferGetMappedRange
+wgpuBufferGetConstMappedRange
+wgpuBufferMapAsync
+wgpuBufferUnmap
+wgpuDeviceCreateTexture
+wgpuTextureDestroy
+wgpuDeviceCreateSampler
+wgpuBufferAddRef
+wgpuBufferRelease
+wgpuSamplerAddRef
+wgpuSamplerRelease
+# queue.cpp
+wgpuQueueWriteBuffer
+wgpuQueueWriteTexture
+# copies.cpp
+wgpuCommandEncoderCopyBufferToBuffer
+wgpuCommandEncoderCopyBufferToTexture
+wgpuCommandEncoderCopyTextureToBuffer
+wgpuCommandEncoderCopyTextureToTexture

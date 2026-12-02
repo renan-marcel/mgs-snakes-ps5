@@ -11,12 +11,15 @@ set(R2VK_WEBGPU_H "${dawn_BINARY_DIR}/gen/include/dawn/webgpu.h")
 set(R2VK_STUBS_CPP "${CMAKE_CURRENT_BINARY_DIR}/stubs.gen.cpp")
 
 add_library(r2vk STATIC
+    copies.cpp
     core.cpp
     encoder.cpp
     formats.cpp
     instance.cpp
     objects.cpp
     queue.cpp
+    resources.cpp
+    staging.cpp
     surface.cpp
     texture.cpp
     tracker.cpp
