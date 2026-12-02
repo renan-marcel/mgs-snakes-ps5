@@ -1,0 +1,30 @@
+#version 450
+// r2vk display sharpening (framegen.cpp FrameGen::sharpen): a contrast-adaptive sharpen of the frame about to be shown.
+// Each colour channel is pushed away from its four neighbours' mean, by less where the neighbourhood is already near
+// black or white (where it would clip and ring) and not at all at amount 0. The idea is the one of AMD's CAS (MIT);
+// this is our own code.
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D src;
+layout(set = 0, binding = 1, rgba8) uniform writeonly image2D dst;
+layout(push_constant) uniform Push {
+    float amount;  // 0-1 (the Sharpness row / 100)
+    float unused;
+} pc;
+
+vec3 at(ivec2 p, ivec2 last) { return texelFetch(src, clamp(p, ivec2(0), last), 0).rgb; }
+
+void main() {
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(dst)))) return;
+    const ivec2 last = textureSize(src, 0) - 1;
+    const vec3 c = at(p, last);
+    const vec3 n = at(p + ivec2(0, -1), last), s = at(p + ivec2(0, 1), last);
+    const vec3 e = at(p + ivec2(1, 0), last), w = at(p + ivec2(-1, 0), last);
+    const vec3 lo = min(c, min(min(n, s), min(e, w)));
+    const vec3 hi = max(c, max(max(n, s), max(e, w)));
+    // headroom: how far the neighbourhood is from 0 and 1, relative to its brightest (1: plenty, 0: none)
+    const vec3 room = sqrt(clamp(min(lo, 1.0 - hi) / max(hi, vec3(1e-4)), 0.0, 1.0));
+    const vec3 k = -0.2 * clamp(pc.amount, 0.0, 1.0) * room;  // the neighbours' weight (-0.2: the strongest)
+    const vec3 o = (c + k * (n + s + e + w)) / (1.0 + 4.0 * k);
+    imageStore(dst, p, vec4(clamp(o, 0.0, 1.0), 1.0));
+}

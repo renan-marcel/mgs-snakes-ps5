@@ -94,6 +94,11 @@ void set(const std::string& key, const std::string& value) {
     else if (key == "resolution") { if (n >= 0 && n < int(Resolution::Count)) s.resolution = Resolution(n); }
     else if (key == "msaa") s.msaa = n >= 4 ? 4 : 1;
 #ifdef __PROSPERO__
+    else if (key == "gfx_engine") s.gfxEngine = value == "dawn" ? 0 : 1;
+    else if (key == "frame_generation")
+        s.frameGeneration = value == "off" ? 0 : value == "2x" ? 2 : value == "3x" ? 3 : value == "4x" ? 4 : 1;
+    else if (key == "frame_pacing") s.framePacing = value != "off";
+    else if (key == "sharpness") s.sharpness = std::clamp((std::clamp(n, 0, 100) + 5) / 10 * 10, 0, 100);
     else if (key.rfind("pad_", 0) == 0 && padBindIndex(key.c_str() + 4) >= 0)
         s.padBind[padBindIndex(key.c_str() + 4)] = n >= -1 && n <= 16 ? n : -1;
 #endif
@@ -337,6 +342,17 @@ void save() {
     fprintf(f, "# anisotropic filtering forced on: 1 off (the game's own), 2, 4, 8, 16\n");
     fprintf(f, "anisotropy=%d\n", s.anisotropy);
 #ifdef __PROSPERO__
+    fprintf(f, "# PS5: the graphics engine, from the next start: r2vk (Vulkan) or dawn\n");
+    fprintf(f, "gfx_engine=%s\n", s.gfxEngine == 0 ? "dawn" : "r2vk");
+    {
+        static const char* const kFrameGeneration[] = {"off", "auto", "2x", "3x", "4x"};
+        fprintf(f, "# PS5, r2vk: frames made between the game's own: off, auto (fill to 60), 2x, 3x, 4x\n");
+        fprintf(f, "frame_generation=%s\n", kFrameGeneration[std::clamp(s.frameGeneration, 0, 4)]);
+        fprintf(f, "# PS5, r2vk: frames shown on even lines: on, off\n");
+        fprintf(f, "frame_pacing=%s\n", s.framePacing ? "on" : "off");
+        fprintf(f, "# PS5, r2vk: sharpening of the shown picture, 0-100 in 10s\n");
+        fprintf(f, "sharpness=%d\n", s.sharpness);
+    }
     fprintf(f, "# PS5: the DualSense position of each GameCube button: 0 cross, 1 circle, 2 square, 3 triangle, 4 touch pad, "
                "6 options, 7 L3, 8 R3, 9 L1, 10 R1, 15 L2, 16 R2, -1 none\n");
     for (int i = 0; i < 8; i++) fprintf(f, "pad_%s=%d\n", kPadBindNames[i], s.padBind[i]);

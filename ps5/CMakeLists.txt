@@ -17,6 +17,11 @@ foreach(target aurora_core aurora_gx aurora_vi aurora_pad aurora_si aurora_gd au
     endif()
 endforeach()
 
+# r2vk, the WebGPU engine on Vulkan, when chosen (the top-level CMakeLists.txt's R2_PS5_ENGINE)
+if(R2_PS5_ENGINE STREQUAL "vulkan" OR R2_PS5_ENGINE STREQUAL "both")
+    add_subdirectory(r2vk)
+endif()
+
 add_library(ps5_platform STATIC platform/platform.c platform/ps5_libc.c platform/logfile.c)
 target_include_directories(ps5_platform PUBLIC platform)
 
@@ -24,6 +29,14 @@ target_include_directories(ps5_platform PUBLIC platform)
 add_executable(aurora_probe probes/aurora_probe.c)
 target_link_libraries(aurora_probe PRIVATE ps5_platform aurora::core aurora::gx aurora::vi)
 ps5_title(aurora_probe "${CMAKE_CURRENT_SOURCE_DIR}/probes/aurora_sce_sys")
+
+# r2vk's probe (PPSA99204): the engine alone, through webgpu_cpp.h (docs/superpowers/plans/2026-12-02-ps5-vulkan-engine-m1.md)
+if(R2_PS5_ENGINE STREQUAL "vulkan")
+    add_executable(r2vk_probe probes/r2vk_probe.cpp)
+    target_compile_features(r2vk_probe PRIVATE cxx_std_20)
+    target_link_libraries(r2vk_probe PRIVATE ps5_platform r2vk)
+    ps5_title(r2vk_probe "${CMAKE_CURRENT_SOURCE_DIR}/probes/r2vk_sce_sys")
+endif()
 
 # M4: the game (PPSA99203). mgs_snakes is the desktop program's target (the top-level CMakeLists.txt);
 # here it gets the PS5 start-up (environment, --disc, log folder) and becomes a title.

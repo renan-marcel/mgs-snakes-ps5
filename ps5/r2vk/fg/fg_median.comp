@@ -1,0 +1,26 @@
+#version 450
+// r2vk frame generation: each block's vector replaced by the vector median of its 3x3 neighbourhood (the neighbour
+// whose summed distance to the other eight is least), which drops single wrong vectors and keeps edges between
+// regions moving differently. The match error is carried along with the chosen vector.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D raw;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D vectors;
+
+void main() {
+    const ivec2 b = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(vectors);
+    if (any(greaterThanEqual(b, size))) return;
+    vec4 n[9];
+    for (int i = 0; i < 9; i++) n[i] = texelFetch(raw, clamp(b + ivec2(i % 3 - 1, i / 3 - 1), ivec2(0), size - 1), 0);
+    int pick = 4;
+    float least = 1e30;
+    for (int i = 0; i < 9; i++) {
+        float d = 0.0;
+        for (int j = 0; j < 9; j++) d += abs(n[i].x - n[j].x) + abs(n[i].y - n[j].y);
+        if (d < least) {
+            least = d;
+            pick = i;
+        }
+    }
+    imageStore(vectors, b, n[pick]);
+}

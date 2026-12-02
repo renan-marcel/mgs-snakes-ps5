@@ -1,0 +1,48 @@
+#version 450
+// r2vk frame generation: the frame at time t between the last frame (t = 0) and the new one (t = 1).
+// - A pixel that did not change stays as it is (the plain mix of the two): the HUD and still walls never move.
+// - A changed pixel follows its block's vector (bilinear between blocks): the last frame read back along t of the
+//   motion, the new frame forward along the rest; where those two reads agree, their mix.
+// - Where they do not (the vector is wrong for this pixel: an edge, something uncovered), the nearer frame as it is,
+//   since a mix there shows a double image.
+// - A scene cut (the blocks' mean match error over `cut`): the new frame alone.
+layout(local_size_x = 16, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D frameLast;  // (linear filtering, all three)
+layout(set = 0, binding = 1) uniform sampler2D frameNew;
+layout(set = 0, binding = 2) uniform sampler2D vectors;
+layout(std430, set = 0, binding = 3) readonly buffer Totals {
+    uint errorSum;
+    uint blocks;
+};
+layout(set = 0, binding = 4, rgba8) uniform writeonly image2D made;
+layout(push_constant) uniform Push {
+    float t;
+    float cut;
+} pc;
+
+float spread(vec3 a, vec3 b) {
+    const vec3 d = abs(a - b);
+    return max(d.r, max(d.g, d.b));
+}
+
+void main() {
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(made);
+    if (any(greaterThanEqual(p, size))) return;
+    const vec3 last = texelFetch(frameLast, p, 0).rgb;
+    const vec3 next = texelFetch(frameNew, p, 0).rgb;
+    if (blocks > 0u && float(errorSum) / 4096.0 / float(blocks) > pc.cut) {
+        imageStore(made, p, vec4(next, 1.0));
+        return;
+    }
+    const float t = pc.t;
+    const vec2 uv = (vec2(p) + 0.5) / vec2(size);
+    const vec2 motion = textureLod(vectors, uv, 0.0).xy / vec2(size);  // (in uv)
+    const vec3 back = textureLod(frameLast, uv - t * motion, 0.0).rgb;
+    const vec3 ahead = textureLod(frameNew, uv + (1.0 - t) * motion, 0.0).rgb;
+    const float followed = 1.0 - smoothstep(0.04, 0.14, spread(back, ahead));
+    const vec3 nearer = t < 0.5 ? last : next;
+    const vec3 moving = mix(nearer, mix(back, ahead, t), followed);
+    const float still = 1.0 - smoothstep(0.02, 0.08, spread(last, next));
+    imageStore(made, p, vec4(mix(moving, mix(last, next, t), still), 1.0));
+}

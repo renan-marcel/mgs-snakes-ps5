@@ -1,0 +1,120 @@
+# r2vk: the webgpu.h functions r2vk defines itself (one per line). Every other one is a stub that logs
+# "r2vk: unimplemented <name>" and aborts (tools/gen-stubs.py).
+# instance.cpp
+wgpuCreateInstance
+wgpuInstanceProcessEvents
+wgpuInstanceWaitAny
+wgpuInstanceRequestAdapter
+wgpuAdapterGetInfo
+wgpuAdapterInfoFreeMembers
+wgpuAdapterGetLimits
+wgpuAdapterGetFeatures
+wgpuSupportedFeaturesFreeMembers
+wgpuAdapterRequestDevice
+wgpuDeviceGetLimits
+wgpuDeviceGetQueue
+wgpuDeviceSetLoggingCallback
+# objects.cpp
+wgpuInstanceAddRef
+wgpuInstanceRelease
+wgpuAdapterAddRef
+wgpuAdapterRelease
+wgpuDeviceAddRef
+wgpuDeviceRelease
+wgpuQueueAddRef
+wgpuQueueRelease
+wgpuSurfaceAddRef
+wgpuSurfaceRelease
+wgpuTextureAddRef
+wgpuTextureRelease
+wgpuTextureViewAddRef
+wgpuTextureViewRelease
+wgpuCommandEncoderAddRef
+wgpuCommandEncoderRelease
+wgpuCommandBufferAddRef
+wgpuCommandBufferRelease
+wgpuRenderPassEncoderAddRef
+wgpuRenderPassEncoderRelease
+# surface.cpp
+wgpuInstanceCreateSurface
+wgpuSurfaceGetCapabilities
+wgpuSurfaceCapabilitiesFreeMembers
+wgpuSurfaceConfigure
+wgpuSurfaceUnconfigure
+wgpuSurfaceGetCurrentTexture
+wgpuSurfacePresent
+# queue.cpp
+wgpuQueueSubmit
+wgpuQueueOnSubmittedWorkDone
+# texture.cpp
+wgpuTextureCreateView
+# encoder.cpp
+wgpuDeviceCreateCommandEncoder
+wgpuCommandEncoderBeginRenderPass
+wgpuRenderPassEncoderEnd
+wgpuCommandEncoderFinish
+# resources.cpp
+wgpuDeviceCreateBuffer
+wgpuBufferDestroy
+wgpuBufferGetMapState
+wgpuBufferGetMappedRange
+wgpuBufferGetConstMappedRange
+wgpuBufferMapAsync
+wgpuBufferUnmap
+wgpuDeviceCreateTexture
+wgpuTextureDestroy
+wgpuDeviceCreateSampler
+wgpuBufferAddRef
+wgpuBufferRelease
+wgpuSamplerAddRef
+wgpuSamplerRelease
+# queue.cpp
+wgpuQueueWriteBuffer
+wgpuQueueWriteTexture
+# copies.cpp
+wgpuCommandEncoderCopyBufferToBuffer
+wgpuCommandEncoderCopyBufferToTexture
+wgpuCommandEncoderCopyTextureToBuffer
+wgpuCommandEncoderCopyTextureToTexture
+# binding.cpp
+wgpuDeviceCreateBindGroupLayout
+wgpuDeviceCreatePipelineLayout
+wgpuDeviceCreateBindGroup
+wgpuBindGroupLayoutAddRef
+wgpuBindGroupLayoutRelease
+wgpuPipelineLayoutAddRef
+wgpuPipelineLayoutRelease
+wgpuBindGroupAddRef
+wgpuBindGroupRelease
+wgpuShaderModuleAddRef
+wgpuShaderModuleRelease
+wgpuRenderPipelineAddRef
+wgpuRenderPipelineRelease
+wgpuComputePipelineAddRef
+wgpuComputePipelineRelease
+wgpuComputePassEncoderAddRef
+wgpuComputePassEncoderRelease
+# pipeline.cpp
+wgpuDeviceCreateShaderModule
+wgpuDeviceCreateRenderPipeline
+wgpuDeviceCreateComputePipeline
+# pass.cpp
+wgpuRenderPassEncoderSetPipeline
+wgpuRenderPassEncoderSetBindGroup
+wgpuRenderPassEncoderSetVertexBuffer
+wgpuRenderPassEncoderSetIndexBuffer
+wgpuRenderPassEncoderSetViewport
+wgpuRenderPassEncoderSetScissorRect
+wgpuRenderPassEncoderSetBlendConstant
+wgpuRenderPassEncoderSetStencilReference
+wgpuRenderPassEncoderSetImmediates
+wgpuRenderPassEncoderDraw
+wgpuRenderPassEncoderDrawIndexed
+wgpuRenderPassEncoderPushDebugGroup
+wgpuRenderPassEncoderPopDebugGroup
+wgpuRenderPassEncoderInsertDebugMarker
+wgpuCommandEncoderBeginComputePass
+wgpuComputePassEncoderSetPipeline
+wgpuComputePassEncoderSetBindGroup
+wgpuComputePassEncoderDispatchWorkgroups
+wgpuComputePassEncoderEnd

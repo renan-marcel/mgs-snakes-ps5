@@ -1,0 +1,17 @@
+diff --git a/src/dawn/native/utils/WGPUHelpers.cpp b/src/dawn/native/utils/WGPUHelpers.cpp
+index 0a0ac96..fe6f77c 100644
+--- a/src/dawn/native/utils/WGPUHelpers.cpp
++++ b/src/dawn/native/utils/WGPUHelpers.cpp
+@@ -52,6 +52,12 @@ namespace dawn::native::utils {
+ namespace {
+ 
+ size_t BoundedStrlen(const char* str, size_t maxLength) {
++    // PS5 (mgs-snakes patches/dawn/0002): WGPU_STRLEN (SIZE_MAX) means "up to the NUL", so strlen. memchr with
++    // SIZE_MAX forms str + SIZE_MAX, which wraps around; the console's libc memchr then finds nothing (depending on
++    // where str lies) and the length became SIZE_MAX: PushDebugGroup's copy aborted in memmove.
++    if (maxLength == WGPU_STRLEN) {
++        return std::strlen(str);
++    }
+     const void* nul = std::memchr(str, '\0', maxLength);
+     if (nul == nullptr) {
+         return maxLength;

@@ -34,6 +34,27 @@ set(AURORA_ENABLE_CARD OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_RMLUI OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+# PS5: the WebGPU engine. both (the default): Dawn and r2vk in one eboot, settings.ini gfx_engine picks one at start
+# (Display page "Graphics engine", r2vk by default; ps5/r2vk/include/r2vk/dispatch.h). vulkan: r2vk only (ps5/r2vk, our
+# WebGPU subset on Vulkan, Dawn still configured for its headers and Tint). dawn: Dawn only, as every other platform.
+# (patches/aurora/0062; desktop builds never see these.)
+if(PROSPERO)
+    set(R2_PS5_ENGINE both CACHE STRING "PS5 WebGPU engine: dawn | vulkan | both")
+    set_property(CACHE R2_PS5_ENGINE PROPERTY STRINGS dawn vulkan both)
+    if(R2_PS5_ENGINE STREQUAL "both")
+        # both: Dawn and r2vk in one eboot, settings.ini's gfx_engine picks one at start (ps5/r2vk/include/r2vk/dispatch.h)
+        set(AURORA_WEBGPU_TARGET r2gpu CACHE STRING "" FORCE)
+        set(AURORA_WEBGPU_DAWN ON CACHE BOOL "" FORCE)
+    elseif(R2_PS5_ENGINE STREQUAL "vulkan")
+        set(AURORA_WEBGPU_TARGET r2vk CACHE STRING "" FORCE)
+        set(AURORA_WEBGPU_DAWN OFF CACHE BOOL "" FORCE)
+    elseif(R2_PS5_ENGINE STREQUAL "dawn")
+        set(AURORA_WEBGPU_TARGET dawn::webgpu_dawn CACHE STRING "" FORCE)
+        set(AURORA_WEBGPU_DAWN ON CACHE BOOL "" FORCE)
+    else()
+        message(FATAL_ERROR "R2_PS5_ENGINE must be dawn, vulkan or both, not '${R2_PS5_ENGINE}'")
+    endif()
+endif()
 add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
 
 

@@ -107,6 +107,14 @@ struct Settings {
     // Anisotropic filtering forced on mipmapped, filtered textures: 1 (off: the game's own), 2, 4,
     // 8 or 16 (Aurora patch 0030; applies at once)
     int anisotropy = 1;
+#ifdef __PROSPERO__
+    // PS5 builds with both engines (R2_PS5_BOTH_ENGINES): 0 Dawn, 1 r2vk (Vulkan, the default); from the next start
+    int gfxEngine = 1;
+    // Frame generation (r2vk only, M2): 0 Off, 1 Auto (fill to the display's 60), 2, 3, 4 frames per game frame
+    int frameGeneration = 1;
+    bool framePacing = true;  // frames on even lines
+    int sharpness = 0;        // 0-100 in 10s
+#endif
     // While a shader compiles, a generic one (Aurora's ubershader) draws the object instead of it
     // being skipped (Dolphin's hybrid ubershaders). Without it a shader never seen before on this
     // PC skips its objects for a few frames: flicker all through a first playthrough (issue #7).

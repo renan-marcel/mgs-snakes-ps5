@@ -113,6 +113,24 @@ ps5/tools/build.sh
 ps5/tools/deploy.sh && ps5/tools/run.sh starter   # needs PS5_Vulkan/.env with the console's address
 ```
 
+## How to build and deploy the game (2026-12-02)
+
+```sh
+# in WSL (Debian): configure once, then build; R2_PS5_BUILD picks another build folder (default ~/ps5-m3)
+ps5/tools/game.sh configure            # extra CMake arguments pass through, e.g. -DR2_PS5_ENGINE=vulkan
+ps5/tools/game.sh mgs_snakes           # -> $R2_PS5_BUILD/dist/PPSA99203/eboot.bin
+```
+
+```sh
+# from Git Bash on Windows (WSL has no network); PS5_HOST defaults to 192.168.1.177, FTP_PORT to 2121
+MSYS_NO_PATHCONV=1 python ps5/tools/upload.py //wsl.localhost/Debian/home/renan/ps5-m3/dist/PPSA99203/eboot.bin     /data/homebrew/PPSA99203/eboot.bin
+```
+
+- Without `MSYS_NO_PATHCONV=1` Git Bash turns `/data/...` into `C:/Program Files/Git/data/...`, and ftpsrv answers
+  `550 No such file or directory`.
+- The console's ftpsrv stores a signed eboot (SELF, `4f 15 3d 1d`) unwrapped as an ELF: a 181,718,141-byte upload
+  reads back as 182,828,160 bytes starting `7f 45 4c 46`. `upload.py` accepts that and says so.
+
 ## M4 on the console: running and memory (2026-12-01, 90 s at the title screen, no picture)
 
 - Alive throughout: 608-611 retraces every heartbeat (about 10.15 s apart): 60 Hz; game thread 5-6% busy at the
@@ -161,3 +179,60 @@ chord. `ps5/game/ps5_controls.cpp` holds them; every change is behind `__PROSPER
   `aurora::imgui::render`, the allocation check) on the menu's first frame; with the touch pad alone toggling too, two
   sessions opened it by chord and by touch pad without a fault. Not explained; watch for it.
 - `ps5TriggerClicks` (95% on / 90% off) still applies when L or R is bound to L2 / R2 by hand.
+
+## The options menu aborts in memmove (2026-12-02, open)
+
+- Opening the menu (ImGui through Dawn) aborted every time (3 launches, the same stack): `aurora::imgui::render` →
+  `wgpuRenderPassEncoderPushDebugGroup("Aurora: Dear Imgui")` → Dawn's `AddNullTerminatedString` → the console's
+  `memmove` (`8000a7dc0`; the abort's frame `8000a7df4` is inside it), which calls `abort()`. Addresses in the
+  crash report are the ELF's + 0x400000 (`ps5::startup` is logged at 51ea20, 11ea20 in `llvm-pie.elf`).
+- Ruled out with the r2vk probe (PPSA99204): the console's `memchr(text, 0, SIZE_MAX)` is right (Dawn measures
+  labels so); `memmove` is bound right (18 bytes from rodata to the stack, and overlapping on the heap, correct).
+  The stored `sce_module/libc.prx` (ftpsrv keeps it unwrapped) has no readable code: its text is zeros.
+- A log line (`fprintf` + `fflush` to stderr) in Dawn's `AddNullTerminatedString` just before the copy, put in to
+  see the arguments, made the abort go away: the arguments are sane (src `a29029f` in the eboot's rodata, 18
+  bytes, dst on the heap, 19 bytes allocated), and the menu opens, changes settings and closes. So it is not the
+  arguments: timing (another thread in Dawn at once?) or something `memmove` checks besides them.
+- The game on the console (PPSA99203) is that build: the line is a TEMPORARY edit of
+  `PS5_Dawn/src/src/dawn/native/Commands.cpp` (not in `patches/dawn`); it writes about 60 lines a second to the
+  launch log while the menu is open. Next: catch it in the debugger (ps5debug: a breakpoint at the call,
+  `0x92780c2` in the old build) and look at the registers and the other threads; then a real fix, and the line
+  goes.
+
+## r2vk engine (2026-12-02)
+
+The PS5 build can link r2vk (WebGPU on Vulkan/RADV, `ps5/r2vk/`) instead of Dawn: `R2_PS5_ENGINE=vulkan`
+(build folder `~/ps5-r2vk`). Dawn stays the default until the parity check (plan Task 9).
+
+- First run of the game (M1b): title, intro cutscene, Dock and the port's menu draw; no `r2vk: unimplemented` line.
+- Stalls when a scene first loads were longer than Dawn's (6.3 s longest, 32 fps in play): r2vk made pipelines under
+  its one big lock, so Aurora's pipeline workers ran one at a time and the render thread waited behind them. Pipelines
+  and shader modules are now made outside the lock (only the table of equal pipelines is locked; each module's Tint
+  program has its own mutex, as in Dawn). After: 47.4 fps / longest 2474 ms in the first 30 s, Dawn 48.8 / 2467 ms.
+- The equal-pipeline table keys modules by address; a pipeline now keeps its modules so an address is not reused.
+- Vulkan's pipeline cache is kept in `/data/homebrew/PPSA99203/r2vk-pipelines.bin` (822 KB after one run), so later
+  runs compile less; Dawn keeps nothing between runs here (`Failed to open pipeline cache database` on both engines
+  is Aurora's own database, unrelated).
+- The game's logs on the r2vk build ended without the closing lines when the game was closed from the system; no
+  crash report was written.
+
+### The options menu abort in memmove: root cause (2026-12-02)
+
+Found through the both-engines build (Dawn chosen), which aborted in the first frame with the temporary log line
+showing `len=18446744073709551615` (`WGPU_STRLEN`). Dawn's `utils::NormalizeMessageString` measures a label with
+`BoundedStrlen(str, length)` = `memchr(str, 0, length)`; for `WGPU_STRLEN` that is `memchr(str, 0, SIZE_MAX)`, whose end
+pointer wraps around, and the console's libc memchr then finds nothing (depending on where the string lies: hence the
+"heisenbug", the temporary line moved data and hid it). The length came back as SIZE_MAX and PushDebugGroup's copy
+aborted in memmove. Fix: `patches/dawn/0002-strlen-for-wgpu-strlen.patch` (strlen for `WGPU_STRLEN`); the temporary
+line in `Commands.cpp` is gone (the file is pristine again). r2vk never had it (`str()` uses strlen for `WGPU_STRLEN`).
+
+### r2vk: the game draws (M1c, 2026-12-02)
+
+The owner played the scene list on r2vk (title, intro, Dock, codec, item/weapon menus, radar, first person, pause,
+the port's menu over the game) and reported every scene right. Logs of the session (10 starts, 05:11-07:46): no
+`r2vk: unimplemented`, no `r2vk: error`; the only FATAL lines were Dawn's WGPU_STRLEN abort (fixed, above).
+In play without MSAA: 30.0 fps (899-900 frames per 30 s, the game's own rate), game thread 19-37 % busy, direct memory
+level (10168 MiB free from 60 s to 300 s). With 4x MSAA (07:46 session): game thread 80-87 % busy at 6600-6900
+draws/frame and retraces 523-593 per 10 s (frames lost): to compare with Dawn at 4x MSAA in Task 9.
+Not in the logs: the 10 internal-resolution changes (resolution stayed "Window size") and the 10 menu opens (2-3 per
+session); moved into the Task 9 session.
