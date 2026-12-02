@@ -163,6 +163,8 @@ void allocStack(HostFiber* f) {
     u8* lo = fiberStackRegion() + u64(i) * kFiberStackSize;
 #ifdef _WIN32
     if (!VirtualAlloc(lo, kFiberStackSize, MEM_COMMIT, PAGE_READWRITE)) fatal("cannot commit the stack of fiber %d", i);
+#elif defined(__PROSPERO__)
+    if (!commitFiberStack(lo, kFiberStackSize)) fatal("cannot commit the stack of fiber %d", i);
 #else
     if (mprotect(lo, kFiberStackSize, PROT_READ | PROT_WRITE) != 0) fatal("cannot commit the stack of fiber %d", i);
 #endif

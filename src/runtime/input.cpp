@@ -1108,6 +1108,64 @@ bool mgs2LayoutInUse() { return settings::get().buttonLayout == 0 && s_physValid
 static bool s_holdStart = false;
 void holdStartForGame(bool on) { s_holdStart = on; }
 
+#ifdef __PROSPERO__
+// PS5: the GameCube trigger's click (the digital L / R) from the DualSense's L2 / R2 with hysteresis, in place of
+// Aurora's single threshold: on at 95% of the travel or more, off again at 90% or less, the state before kept in
+// between, per trigger and per port (docs/ps5/port-notes.md). The analog value is Aurora's reading, untouched
+// (curvePort shapes it after). Only for a click bound to the trigger's own axis (the default; a click rebound to a
+// button on the Controls page stays as Aurora reads it). A port that loses its controller, or gets another, starts
+// released. The travel is SDL's axis (0..32767), which ps5/game/ps5_pad.cpp makes from scePad's 0..255.
+namespace {
+constexpr float kClickOn = 0.95f, kClickOff = 0.90f;
+struct TriggerClicks {
+    aurora::input::SourceId src{};
+    bool on[2] = {};
+    float peak[2] = {};
+};
+TriggerClicks s_triggerClicks[PAD_CHANMAX];
+int s_triggerClickLogs = 0;
+
+void ps5TriggerClicks(PADStatus* st) {  // JoystickAccess held
+    const auto& c = aurora::pad::controls();
+    for (int port = 0; port < PAD_CHANMAX; port++) {
+        TriggerClicks& t = s_triggerClicks[port];
+        const auto src = aurora::pad::port_controller(port);
+        SDL_Gamepad* g = src ? SDL_GetGamepadFromID(aurora::input::gamepad_for_source(src)) : nullptr;
+        if (!g || st[port].err != PAD_ERR_NONE || src != t.src) {
+            if ((t.on[0] || t.on[1]) && s_triggerClickLogs++ < 32)
+                logf("input", "port %d: trigger clicks released (the controller went or changed)", port + 1);
+            t = TriggerClicks{};
+            t.src = src;
+            if (!g || st[port].err != PAD_ERR_NONE) continue;
+        }
+        const auto target = aurora::pad::ProfileTarget::controller(src);
+        for (int i = 0; i < 2; i++) {
+            const bool left = i == 0;
+            const SDL_GamepadAxis axis = left ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+            bool onAxis = false;
+            for (const auto& b : aurora::pad::bindings_for_control(target, left ? c.l : c.r))
+                if (const auto* ax = b.input.control.get_if<aurora::binding::PhysicalInput::GamepadAxis>(); ax && ax->axis == axis)
+                    onAxis = true;
+            if (!onAxis) continue;
+            const float travel = std::clamp(float(SDL_GetGamepadAxis(g, axis)) / 32767.f, 0.f, 1.f);
+            if (travel > t.peak[i] + 0.005f && travel >= 0.9f) {
+                t.peak[i] = travel;
+                if (s_triggerClickLogs++ < 32) logf("input", "port %d: %s trigger's travel reaches %.1f%%", port + 1, left ? "left" : "right", travel * 100.f);
+            }
+            const bool was = t.on[i];
+            if (travel >= kClickOn) t.on[i] = true;
+            else if (travel <= kClickOff) t.on[i] = false;
+            const u16 bit = left ? PAD_TRIGGER_L : PAD_TRIGGER_R;
+            st[port].button = t.on[i] ? u16(st[port].button | bit) : u16(st[port].button & ~bit);
+            if (t.on[i] != was && s_triggerClickLogs++ < 32)
+                logf("input", "port %d: %s trigger click %s at %.1f%% of its travel", port + 1, left ? "left" : "right",
+                     t.on[i] ? "on" : "off", travel * 100.f);
+        }
+    }
+}
+}  // namespace
+#endif
+
 void poll() {
     if (!s_ready) return;
     s_vblank++;
@@ -1136,6 +1194,9 @@ void poll() {
         logPort1();
         setUpControllers();
         PADRead(st);
+#ifdef __PROSPERO__
+        ps5TriggerClicks(st);  // the L / R clicks with hysteresis (above)
+#endif
         readPhysical();
         if (s_curveTriggers[0] && st[0].err == PAD_ERR_NONE) {  // (the test's log: after the curve)
             PADStatus p1 = st[0];

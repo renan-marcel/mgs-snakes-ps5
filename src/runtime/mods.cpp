@@ -250,6 +250,13 @@ std::string userDir() {
 #ifdef _WIN32
         if (d = portableDir(); !d.empty()) return d;
 #endif
+#ifdef __PROSPERO__
+        // PS5: the title folder (ps5/game/ps5_startup.cpp sets R2_USER_DIR), which is read and written over FTP
+        if (const char* u = getenv("R2_USER_DIR"); u && *u) {
+            d = u;
+            return d;
+        }
+#endif
 #ifdef __ANDROID__
         // Android: the app's folder in shared storage (Android/data/<package>/files), which a PC
         // sees over USB, so texture packs, codes, saves and logs can be put there and taken

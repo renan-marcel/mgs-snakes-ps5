@@ -1,0 +1,41 @@
+--- a/include/aurora/aurora.h
++++ b/include/aurora/aurora.h
+@@ -99,6 +99,8 @@
+   AURORA_SURFACE_ANDROID,
+   /// No window or surface; EFB renders offscreen
+   AURORA_SURFACE_HEADLESS,
++  /// The PS5's display through VK_KHR_display (Dawn's PS5 surface source); width/height are the mode
++  AURORA_SURFACE_PS5_DISPLAY_PLANE,
+ } AuroraSurfaceType;
+ 
+ typedef struct {
+@@ -128,6 +130,9 @@
+     struct {
+       void* window; // ANativeWindow*
+     } android;
++    struct {
++      uint32_t refreshMilliHz; // 59940, 119880; 0 = any
++    } ps5;
+   };
+ } AuroraSurfaceDesc;
+ 
+--- a/lib/dawn/BackendBinding.cpp
++++ b/lib/dawn/BackendBinding.cpp
+@@ -136,6 +136,17 @@
+     break;
+   }
+ #endif
++#if defined(__PROSPERO__)
++  case AURORA_SURFACE_PS5_DISPLAY_PLANE: {
++    // Dawn's PS5 surface source (patches/dawn/0001-ps5-platform.patch): the mode asked for, else the first
++    auto native = std::make_shared<wgpu::SurfaceSourcePS5DisplayPlane>();
++    native->width = desc.width;
++    native->height = desc.height;
++    native->refreshMilliHz = desc.ps5.refreshMilliHz;
++    source = std::move(native);
++    break;
++  }
++#endif
+   default:
+     return nullptr;
+   }

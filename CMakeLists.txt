@@ -36,6 +36,7 @@ set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
 add_subdirectory(extern/aurora EXCLUDE_FROM_ALL)
 
+
 # The game's own main.dol, or the user's disc image (ISO/GCM/RVZ/WIA) it is read from; never
 # committed. Defaults to the first that exists of the usual places.
 set(_r2_dol_default "${CMAKE_SOURCE_DIR}/orig/GGSEA4/sys/main.dol")
@@ -60,6 +61,8 @@ endif()
 set(R2_HOST_RECOMP "" CACHE FILEPATH "a recompiler built for the build machine (cross builds: Android)")
 
 # --- recompiler -------------------------------------------------------------------------
+# (not in a cross build, which runs R2_HOST_RECOMP: Android, PS5)
+if(NOT CMAKE_CROSSCOMPILING)
 add_executable(mgsrecomp
     src/recompiler/main.cpp
     src/recompiler/analysis.cpp
@@ -72,6 +75,7 @@ target_link_libraries(mgsrecomp PRIVATE zstd::libzstd)
 # disc_compare <a> <b>: check the disc image reader (not built by default)
 add_executable(disc_compare EXCLUDE_FROM_ALL src/common/disc_compare.cpp src/common/disc_image.cpp)
 target_link_libraries(disc_compare PRIVATE zstd::libzstd)
+endif()
 
 # --- generated code ---------------------------------------------------------------------
 set(GEN_DIR "${CMAKE_BINARY_DIR}/gen")
@@ -120,8 +124,8 @@ if(MSVC)
     # clang-cl: generated code is huge and full of labels
     target_compile_options(r2game PRIVATE /O2 -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable
         -fno-strict-aliasing /GS-)
-elseif(ANDROID OR APPLE)
-    # Android and macOS (AArch64, position-independent): no stack protector either (as below)
+elseif(ANDROID OR APPLE OR PROSPERO)
+    # Android and macOS (AArch64), PS5 (x86-64): position-independent, no stack protector either (as below)
     target_compile_options(r2game PRIVATE -O2 -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable
         -fno-strict-aliasing -fno-stack-protector)
 else()
@@ -278,6 +282,10 @@ elseif(ANDROID)
     target_compile_options(mgs_snakes PRIVATE -fno-strict-aliasing -fno-stack-protector)
     target_link_options(mgs_snakes PRIVATE -Wl,-z,max-page-size=16384 -Wl,--no-undefined)
     target_link_libraries(mgs_snakes PRIVATE android log dl)
+elseif(PROSPERO)
+    # PS5: a position-independent title (ps5/CMakeLists.txt links it with RADV); no stack protector, as
+    # the generated code. Save states load only within a session there (as on Android and macOS).
+    target_compile_options(mgs_snakes PRIVATE -fno-strict-aliasing -fno-stack-protector)
 elseif(APPLE)
     # macOS: position-independent (the arm64 loader requires it; save states then load only
     # within a session, as on Android), no stack protector (as the generated code), a 16 MiB
@@ -331,4 +339,9 @@ endif()
 if(WIN32)
     include(extern/aurora/cmake/AuroraCopyRuntimeDLLs.cmake)
     aurora_copy_runtime_dlls(mgs_snakes)
+endif()
+
+# PS5 (cmake/ps5-toolchain.cmake): the title targets, and mgs_snakes made one (ps5/CMakeLists.txt)
+if(PROSPERO)
+    add_subdirectory(ps5)
 endif()

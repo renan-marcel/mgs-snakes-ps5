@@ -66,7 +66,11 @@ struct Settings {
     // A controller's buttons (input.cpp): 0 as in Metal Gear Solid 2 (Master Collection) - in play A
     // crouches, X uses the weapon, Menu pauses, View opens the codec; menus A confirm, B cancel - read
     // by position on any controller; 1 the GameCube buttons as bound (the Controls page's rows)
+#ifdef __PROSPERO__
+    int buttonLayout = 1;  // PS5: the GameCube buttons as bound (the DualSense by position; docs/ps5/port-notes.md)
+#else
     int buttonLayout = 0;
+#endif
     // The keyboard and mouse (input.cpp kbm): 0 Metal Gear Solid 2's Master Collection layout B (keyboard
     // and mouse: the weapon on the left click, first person on the wheel click or C, the view with the
     // mouse), 1 its layout A (keyboard; the mouse looks in first person), 2 the GameCube buttons as bound
