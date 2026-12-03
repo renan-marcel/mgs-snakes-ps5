@@ -43,7 +43,7 @@ endif()
 if(TARGET mgs_snakes)
     target_sources(mgs_snakes PRIVATE game/ps5_startup.cpp game/ps5_heartbeat.cpp game/ps5_pad.cpp game/ps5_controls.cpp game/ps5_audio.cpp
         game/ps5_lightbar.cpp game/ps5_lightbar_color.cpp game/ps5_trophies.cpp game/ps5_trophy_list.cpp
-        game/ps5_http.cpp game/ps5_http_util.cpp game/ps5_modules.cpp)
+        game/ps5_http.cpp game/ps5_http_util.cpp)
     target_link_libraries(mgs_snakes PRIVATE rcheevos)
     # The console's trophy system: the owner's local file (git-ignored; it calls the system's Universal Data System),
     # built when it is there. Without it ps5_trophies.cpp's weak no-ops stand in: nothing unlocks.

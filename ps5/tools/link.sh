@@ -42,6 +42,22 @@ stub() {   # RADV calls AGC, which the SDK has no stubs for: these name its impo
 }
 stub libSceAgc vendor/ps5/sdk/stubs/agc_canary_link_stub.c
 stub libSceAgcDriver vendor/ps5/sdk/stubs/agc_driver_canary_link_stub.c
+# The game's local stub libraries (git-ignored ps5/local/stubs/<library>.c: the names of a system library's functions
+# the payload SDK has no stubs for, imported by the owner's local code): made like AGC's
+local_stubs=() local_stub_args=()
+local_stub_dir=$(cd -- "$sce_sys/../.." && pwd)/local/stubs
+if [[ $(basename -- "$(dirname -- "$sce_sys")") == game && -d $local_stub_dir ]]; then
+    for source in "$local_stub_dir"/*.c; do
+        [[ -f $source ]] || continue
+        library=$(basename -- "$source" .c)
+        cc -std=c11 -O2 -fPIC -c "$source" -o "$work/link/obj/${library}_stub.o"
+        "$sdk/bin/prospero-lld" --shared -soname "${library}.prx" -o "$work/link/stubs/${library}.so" \
+            "$work/link/obj/${library}_stub.o"
+        local_stubs+=("$work/link/stubs/${library}.so")
+        local_stub_args+=(--stub "$work/link/stubs/${library}.so")
+        echo "link.sh: local stub library $library"
+    done
+fi
 # shellcheck source=/dev/null
 source "$vulkan/tools/radv-link.sh"
 radv_link_recipe "$vulkan" "$sdk" "$archive" || exit 2
@@ -66,13 +82,14 @@ link() {
         --exclude-libs=ALL --gc-sections --error-limit=0 --undefined-version \
         -e _start -Map="$work/link/title.map" -o "$work/link/llvm-pie.elf" \
         "$work/link/obj/app_crt.o" "${inputs[@]}" \
-        "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" \
+        "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" "${local_stubs[@]}" \
         "${radv_link_inputs[@]}" \
         --as-needed "$sdk"/target/lib/*.so
 }
 link
 # What the modules a title loads export: the SDK's stubs but libkernel_sys's and libScePosixForWebKit's, and AGC's.
-for library in "$sdk"/target/lib/*.so "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so"; do
+for library in "$sdk"/target/lib/*.so "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" \
+        "${local_stubs[@]}"; do
     case ${library##*/} in libkernel_sys.so | libScePosixForWebKit.so) continue ;; esac
     "$sdk/bin/llvm-nm" -D --defined-only "$library" 2>/dev/null | awk '{ print $NF }'
 done | sort -u > "$work/link/exported.txt"
@@ -93,7 +110,7 @@ if [[ -n $null_imports ]]; then
 fi
 "$tool" link --in "$work/link/llvm-pie.elf" --out "$work/eboot.elf.new" \
     --stub-dir "$sdk/target/lib" --stub "$work/link/stubs/libSceAgc.so" \
-    --stub "$work/link/stubs/libSceAgcDriver.so" --module-sdk 0x02000009 \
+    --stub "$work/link/stubs/libSceAgcDriver.so" "${local_stub_args[@]}" --module-sdk 0x02000009 \
     --companion-sdk 0x08050001 --file-name eboot.elf
 title_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["titleId"])' "$param")
 app="$dist/$title_id"

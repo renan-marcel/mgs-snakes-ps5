@@ -252,6 +252,14 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   then /system/common/lib), used by ps5_http.cpp and the local trophy file.
 - Test trophy: `R2_TROPHY_TEST=<id>` in the console's r2_env.txt unlocks that trophy once at the start (not written to
   trophies_unlocked.txt). Set to 1 on the console now: **remove the line after the test**. Eboot rebuilt + uploaded.
+- Console logs 2026-12-03 00:07 / 00:15: the browser opens (0x0), the page works, the game gets the login
+  ("browser sign-in: logging in") but "Login failed" at once: no HTTP. With the sandbox path the libraries load
+  (`/cBXzJ6Ymgp/common/lib/`), but **sceKernelDlsym finds no function by name in a title** (sceNetInit,
+  sceNpUniversalDataSystemInitialize "not found"). Fix: import directly instead. ps5_http.cpp calls libSceNet/Ssl/Http
+  through the payload SDK's stubs; the local trophy file imports UDS through a local stub library
+  (`ps5/local/stubs/libSceNpUniversalDataSystem.c`, names only; link.sh builds every `ps5/local/stubs/*.c` like the AGC
+  stubs, adds them to the link, the export list and the native tool's --stub). ps5_modules.* removed (unused).
+  Eboot uploaded; **console test pending** (risk: the game does not start if a library is not loaded at start).
 
 ## Next
 
