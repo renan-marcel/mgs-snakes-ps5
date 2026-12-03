@@ -8,6 +8,7 @@
 #include "core.h"
 #include "fg/fg_copy.spv.h"
 #include "fg/fg_flow.spv.h"
+#include "fg/fg_hdr.spv.h"
 #include "fg/fg_luma.spv.h"
 #include "fg/fg_median.spv.h"
 #include "fg/fg_sharpen.spv.h"
@@ -121,6 +122,7 @@ FrameGen::FrameGen(WGPUDeviceImpl* device, uint32_t width, uint32_t height, cons
     good = good && makeImage(vectors_, VK_FORMAT_R16G16B16A16_SFLOAT, bw, bh);
     good = good && makeImage(made_, VK_FORMAT_R8G8B8A8_UNORM, width, height);
     good = good && makeImage(sharp_, VK_FORMAT_R8G8B8A8_UNORM, width, height);
+    good = good && makeImage(hdr_, VK_FORMAT_R16G16B16A16_SFLOAT, width, height);  // (HDR10: PQ, 16 bits)
     {
         VkBufferCreateInfo b{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         b.size = 16;
@@ -183,12 +185,13 @@ FrameGen::FrameGen(WGPUDeviceImpl* device, uint32_t width, uint32_t height, cons
     medianPipe_ = makePipeline(fg_median_spv, sizeof fg_median_spv, two_);
     synthPipe_ = makePipeline(fg_synth_spv, sizeof fg_synth_spv, synth_);
     sharpPipe_ = makePipeline(fg_sharpen_spv, sizeof fg_sharpen_spv, two_);
-    if (!copyPipe_ || !lumaPipe_ || !flowPipe_ || !medianPipe_ || !synthPipe_ || !sharpPipe_) {
+    hdrPipe_ = makePipeline(fg_hdr_spv, sizeof fg_hdr_spv, two_);
+    if (!copyPipe_ || !lumaPipe_ || !flowPipe_ || !medianPipe_ || !synthPipe_ || !sharpPipe_ || !hdrPipe_) {
         log("framegen: pipelines not made");
         return;
     }
 
-    const uint32_t sets = uint32_t(ring_.size()) * 3 + 2 + 2 + 1 + 2 + 3;
+    const uint32_t sets = uint32_t(ring_.size()) * 4 + 2 + 2 + 1 + 2 + 3 + 4;  // (+ the HDR pass: ring, made, 2, sharp)
     const VkDescriptorPoolSize sizes[] = {{kSampled, sets * 3}, {kStorage, sets}, {kBuffer, sets}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = sets;
@@ -269,6 +272,19 @@ FrameGen::FrameGen(WGPUDeviceImpl* device, uint32_t width, uint32_t height, cons
         write(s, {{kSampled, ringViews_[r], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {kStorage, sharp_.view, G}});
         sharpRingSets_.push_back(s);
     }
+    hdrMadeSet_ = allocate(twoLayout_);
+    write(hdrMadeSet_, {{kSampled, made_.view, G}, {kStorage, hdr_.view, G}});
+    hdrSharpSet_ = allocate(twoLayout_);
+    write(hdrSharpSet_, {{kSampled, sharp_.view, G}, {kStorage, hdr_.view, G}});
+    for (int slot = 0; slot < 2; slot++) {
+        hdrFrameSets_[slot] = allocate(twoLayout_);
+        write(hdrFrameSets_[slot], {{kSampled, frames_[slot].view, G}, {kStorage, hdr_.view, G}});
+    }
+    for (size_t r = 0; r < ring_.size(); r++) {
+        VkDescriptorSet s = allocate(twoLayout_);
+        write(s, {{kSampled, ringViews_[r], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}, {kStorage, hdr_.view, G}});
+        hdrRingSets_.push_back(s);
+    }
     ok_ = true;
     log("framegen: ready, %ux%u (luma %ux%u, %ux%u blocks)", width, height, lw, lh, bw, bh);
 }
@@ -276,7 +292,7 @@ FrameGen::FrameGen(WGPUDeviceImpl* device, uint32_t width, uint32_t height, cons
 FrameGen::~FrameGen() {
     waitSerial(device_, device_->submitted, UINT64_MAX);
     VkDevice d = device_->device;
-    for (VkPipeline p : {copyPipe_, lumaPipe_, flowPipe_, medianPipe_, synthPipe_, sharpPipe_}) {
+    for (VkPipeline p : {copyPipe_, lumaPipe_, flowPipe_, medianPipe_, synthPipe_, sharpPipe_, hdrPipe_}) {
         if (p) vk::DestroyPipeline(d, p, nullptr);
     }
     if (pool_) vk::DestroyDescriptorPool(d, pool_, nullptr);
@@ -290,7 +306,7 @@ FrameGen::~FrameGen() {
     for (VkImageView v : ringViews_) {
         if (v) vk::DestroyImageView(d, v, nullptr);
     }
-    for (Image* i : {&frames_[0], &frames_[1], &lumas_[0], &lumas_[1], &raw_, &vectors_, &made_, &sharp_}) {
+    for (Image* i : {&frames_[0], &frames_[1], &lumas_[0], &lumas_[1], &raw_, &vectors_, &made_, &sharp_, &hdr_}) {
         if (i->view) vk::DestroyImageView(d, i->view, nullptr);
         if (i->image) vmaDestroyImage(device_->vma, i->image, i->allocation);
     }
@@ -301,7 +317,7 @@ void FrameGen::initLayouts(VkCommandBuffer cb) {
     if (!fresh_) return;
     fresh_ = false;
     std::vector<VkImageMemoryBarrier2> b;
-    for (Image* i : {&frames_[0], &frames_[1], &lumas_[0], &lumas_[1], &raw_, &vectors_, &made_, &sharp_}) {
+    for (Image* i : {&frames_[0], &frames_[1], &lumas_[0], &lumas_[1], &raw_, &vectors_, &made_, &sharp_, &hdr_}) {
         VkImageMemoryBarrier2 m{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         m.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
         m.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -381,6 +397,28 @@ VkImage FrameGen::sharpen(VkCommandBuffer cb, Source source, size_t ring, float 
     vk::CmdDispatch(cb, groups(width_, 16), groups(height_, 8), 1);
     fullBarrier(cb);
     return sharp_.image;
+}
+
+VkImage FrameGen::hdr(VkCommandBuffer cb, Source source, size_t ring, float paperNits, float peakNits) {
+    initLayouts(cb);
+    VkDescriptorSet set = hdrMadeSet_;
+    if (source == Source::Newest) set = hdrFrameSets_[cur_];
+    if (source == Source::Sharp) set = hdrSharpSet_;
+    if (source == Source::Ring) {
+        if (ring >= ring_.size()) return VK_NULL_HANDLE;
+        WGPUTextureImpl* game = ring_[ring];
+        std::vector<VkImageMemoryBarrier2> b;
+        game->track.use(game->image, {0, 1, 0, 1}, Use::Sampled, b);
+        barriers(cb, b, {});
+        set = hdrRingSets_[ring];
+    }
+    const Push push{paperNits, std::max(peakNits, paperNits)};
+    vk::CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, hdrPipe_);
+    vk::CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, two_, 0, 1, &set, 0, nullptr);
+    vk::CmdPushConstants(cb, two_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
+    vk::CmdDispatch(cb, groups(width_, 16), groups(height_, 8), 1);
+    fullBarrier(cb);
+    return hdr_.image;
 }
 
 // --- the console self-test -------------------------------------------------------------------------------------

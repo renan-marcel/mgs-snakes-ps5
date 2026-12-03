@@ -264,10 +264,14 @@ struct WGPUSurfaceImpl : r2vk::RefCounted {
     // The display thread (display.h; null: the game presents swapchain images itself). Stopped before the big lock
     // is taken where possible (Configure, Unconfigure): its thread polls for the lock and sees the stop.
     std::unique_ptr<r2vk::Display> display;
+    // The swapchain is HDR10 (A2B10G10R10 in HDR10 ST 2084): the display thread's choice (Display > HDR); only with
+    // the display thread, which turns every frame into BT.2100 PQ before it reaches the swapchain
+    bool hdr = false;
     void unconfigure();
     void dropSwapchain();
     bool makeSwapchain();
     bool changeRate(int hz);  // (surface.cpp; the display thread's, under the big lock)
+    bool setHdr(bool on);     // (surface.cpp; the display thread's, under the big lock): SDR again if HDR10 fails
     ~WGPUSurfaceImpl() override;
 };
 

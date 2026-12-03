@@ -118,6 +118,8 @@ struct Settings {
     // HDR10 output (r2vk only): acts only where the display offers HDR10 and r2vk has the output
     // (r2vkHdrAvailable; the console's display driver offers sRGB only today): kept until then
     bool hdr = false;
+    int hdrBrightness = 200;  // HDR10: nits of the game's white (80-500)
+    int hdrHighlights = 600;  // HDR10: nits its highlights are lifted to (0: none)
     // The DualSense light bar shows Snake's life in play: white when full, redder as it drops, pulsing when low
     // (ps5/game/ps5_lightbar.h); off: the system's colour
     bool lightBarLife = true;

@@ -1415,17 +1415,47 @@ void pageDisplay(settings::Settings& s) {
         // HDR10 (r2vk): kept, but acts only where the display offers HDR10 and r2vk has the output
         const bool available = r2vkHdrAvailable();
         const bool sel = rowBegin("HDR", available
-                                             ? "HDR10 picture: brighter highlights on an HDR TV (with HDR on in the "
-                                               "console's video output settings)."
-                                             : "HDR10 picture for HDR TVs. NOT AVAILABLE YET: the console's display "
-                                               "driver offers SDR only, so the picture stays SDR. The choice is kept "
-                                               "for when it does.");
+                                             ? (r2vkHdrState() == 2
+                                                    ? "HDR10 picture. REFUSED: the console did not take the HDR10 "
+                                                      "picture (the log says why), so it stays SDR."
+                                                    : "HDR10 picture: brighter highlights on an HDR TV (with HDR on in "
+                                                      "the console's video output settings).")
+                                             : "HDR10 picture for HDR TVs. NOT AVAILABLE: the console's display "
+                                               "driver offers SDR only here, so the picture stays SDR. The choice is "
+                                               "kept for when it does.");
         const int cur = s.hdr ? 1 : 0;
-        const char* text = cur ? (available ? "ON" : "ON (NOT AVAILABLE)") : "OFF";
+        const bool refused = cur && available && r2vkHdrState() == 2;  // (the console refused it: SDR, logged)
+        const char* text = !cur ? "OFF" : !available ? "ON (NOT AVAILABLE)" : refused ? "ON (REFUSED: SDR)" : "ON";
         const int next = choiceStep(cur, 2, selector("hdr", text, cur > 0, cur < 1, sel), sel);
         if (next != cur) {
             s.hdr = next != 0;
             s_changed = true;
+        }
+        if (s.hdr && available) {
+            // the game's white, in nits, and how far its brightest parts are lifted
+            static const int kWhite[] = {100, 140, 200, 260, 320, 400};
+            static const int kPeak[] = {0, 400, 600, 800, 1000, 1500, 2000};
+            auto nitsRow = [&](const char* name, const char* id, const char* help, int& value, const int* list, int n) {
+                const bool rowSel = rowBegin(name, help);
+                int at = 0;
+                for (int i = 0; i < n; i++)
+                    if (std::abs(list[i] - value) < std::abs(list[at] - value)) at = i;
+                char buf[24];
+                if (list[at] == 0) std::snprintf(buf, sizeof buf, "OFF");
+                else std::snprintf(buf, sizeof buf, "%d NITS", list[at]);
+                const int to = choiceStep(at, n, selector(id, buf, at > 0, at < n - 1, rowSel), rowSel);
+                if (to != at || list[at] != value) {
+                    value = list[to];
+                    s_changed = true;
+                }
+            };
+            nitsRow("HDR brightness", "hdr_brightness",
+                    "How bright the game's white is (and so the whole picture). Raise it in a bright room.",
+                    s.hdrBrightness, kWhite, int(std::size(kWhite)));
+            nitsRow("HDR highlights", "hdr_highlights",
+                    "How far the brightest parts of the picture (lights, sparks, the sky) are lifted beyond white, "
+                    "up to your TV's peak. OFF: none, as SDR. Not while this menu is open.",
+                    s.hdrHighlights, kPeak, int(std::size(kPeak)));
         }
     }
 #endif
@@ -3791,7 +3821,8 @@ void hudFrameEnd(bool world) {
 #if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
     {  // r2vk's display thread (frame generation): the Display rows and whether the menu is open, once per frame
         const settings::Settings& st = settings::get();
-        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open, st.fps, st.hdr};
+        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open,
+                                   st.fps,             st.hdr,         st.hdrBrightness, st.hdrHighlights};
         r2vkSetPresentOptions(&o);
     }
 #endif

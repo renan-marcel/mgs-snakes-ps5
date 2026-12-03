@@ -55,10 +55,31 @@ TEST(present_options_hdr10_offered) {
     CHECK_EQ(r2vk::hdr10Offered(nullptr, nullptr, 0), false);
 }
 
-TEST(present_options_hdr_kept_but_unavailable) {
+TEST(present_options_hdr_available_where_offered) {
     R2vkPresentOptions in{1, true, 0, false, 0, true};
     CHECK_EQ(sanitize(in).hdr, true);                                // (the choice passes through)
-    r2vk::setHdrOffered(true);
-    CHECK_EQ(r2vkHdrAvailable(), false);                             // (r2vk's HDR10 output not written yet)
     r2vk::setHdrOffered(false);
+    CHECK_EQ(r2vkHdrAvailable(), false);                             // (the shared RADV: sRGB only)
+    r2vk::setHdrOffered(true);
+    CHECK_EQ(r2vkHdrAvailable(), true);                              // (the HDR10 RADV; r2vk has the output)
+    r2vk::setHdrOffered(false);
+}
+
+TEST(present_options_hdr_state) {
+    CHECK_EQ(r2vkHdrState(), 0);  // (SDR until the display thread says)
+    r2vk::setHdrState(1);
+    CHECK_EQ(r2vkHdrState(), 1);
+    r2vk::setHdrState(2);
+    CHECK_EQ(r2vkHdrState(), 2);  // (refused: the HDR row says so)
+    r2vk::setHdrState(0);
+}
+
+TEST(present_options_hdr_nits) {
+    CHECK_EQ(sanitize({1, true, 0, false, 0, true, 0, 0}).hdrPaperNits, 200);       // (none: 200)
+    CHECK_EQ(sanitize({1, true, 0, false, 0, true, 0, 0}).hdrPeakNits, 200);        // (none lifted)
+    CHECK_EQ(sanitize({1, true, 0, false, 0, true, 50, 0}).hdrPaperNits, 80);       // (clamped)
+    CHECK_EQ(sanitize({1, true, 0, false, 0, true, 900, 0}).hdrPaperNits, 500);
+    CHECK_EQ(sanitize({1, true, 0, false, 0, true, 200, 600}).hdrPeakNits, 600);
+    CHECK_EQ(sanitize({1, true, 0, false, 0, true, 300, 100}).hdrPeakNits, 300);    // (below white: none lifted)
+    CHECK_EQ(sanitize({1, true, 0, false, 0, true, 200, 9000}).hdrPeakNits, 4000);  // (clamped)
 }

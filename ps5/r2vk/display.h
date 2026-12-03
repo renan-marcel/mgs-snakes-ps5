@@ -59,6 +59,7 @@ private:
     void run();
     bool lockBig();  // the big lock, polled so a stop is seen; false: stopping
     bool applyRate(const R2vkPresentOptions& options);  // (the display mode's rate; false: stopping)
+    bool applyHdr(bool want);  // (HDR10 output on or off, the swapchain made again; false: stopping)
     // One frame on screen: a swapchain image acquired, `record` fills it (big lock held), submitted and presented
     // at `at` (ms, steady clock; 0: now) when pacing. False: stopping.
     bool show(const std::function<void(VkCommandBuffer, WGPUTextureImpl*)>& record, double at, bool pace);
@@ -74,6 +75,7 @@ private:
     std::unique_ptr<FrameGen> fg_;  // (the thread's; made on first use, under the big lock)
     double lastArrival_ = 0, interval_ = 0, lastShown_ = 0;
     int failedHz_ = 0;  // a display rate that could not be set
+    bool hdrFailed_ = false;  // HDR10 output could not be set up: not tried again until HDR is turned off
     // stats for the 5 s report (the thread's own)
     uint64_t shown_ = 0, made_ = 0, skipped_ = 0, late_ = 0, dropped_ = 0;  // skipped: a newer one came
     double stepSum_ = 0, lastPresent_ = 0, reportAt_ = 0;

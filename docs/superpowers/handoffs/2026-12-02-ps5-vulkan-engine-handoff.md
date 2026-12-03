@@ -310,6 +310,12 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   NPXS45254 .exfat image in the Metal Gear folder. The trophy system is back to CreateContext 0x8055001b (the
   sample nptitle.dat is NPXS45254_00): the system trophy needs an NP title file made for PPSA99203.
 
+- 2026-12-03, paused by the owner ("vamos nos dedicar apenas ao HDR"): the owner set nptitle.dat's ID to
+  PPSA99203_00 (git-ignored; the sample's original kept as `ps5/trophies/sce_sys/nptitle.dat.NPXS45254.orig`):
+  0x8055001B is gone; RegisterContext now 0x80553123 = npbind.dat not found, i.e. the console's Universal Data
+  System is not in local mode (the local files npbind_local.json / *_local.ucp are on the console). Next, when
+  resumed: the console's UDS development mode set to local.
+
 ## PS5 controller layout and DualSense prompts (2026-12-03)
 
 - Owner's picks: a "PS5 (MGS1)" preset in Controller layout, as Metal Gear Solid on the PlayStation: GameCube A
@@ -325,7 +331,7 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   the menu's Reset text, port-notes table). The console had XBOX / PC saved: its settings.ini pad_a/b/x/y set to
   1/2/0/3 (a copy of the old file kept in the session scratchpad).
 
-## HDR (2026-12-03, started)
+## HDR (2026-12-03): HDR10 works on the console
 
 - Owner asked for HDR and dynamic shadows; HDR first. Finding: the console's display driver (PS5_Vulkan,
   `driver/ps5vk_wsi.c`, the owner's repo) is SDR only: surface formats B8G8R8A8_UNORM / SRGB_NONLINEAR only (:382),
@@ -343,9 +349,37 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   the row changes nothing yet): `instance: VK_EXT_swapchain_colorspace on`; `surface: formats 44/0, 50/0: no HDR10
   (sRGB only)` (B8G8R8A8_UNORM / _SRGB, SRGB_NONLINEAR): confirms the driver is SDR only; settings.ini saves `hdr`.
   Host tests after it: 40/40.
-- Next for real HDR: PS5_Vulkan WSI (HDR10 format + colour space when VideoOut is in HDR, buffers in the PQ format),
-  rebuild RADV; r2vk HDR swapchain + sRGB -> BT.2020 PQ pass with inverse tone mapping in the display thread; menu
-  rows for peak nits and UI brightness. Then SSAO as the "dynamic shadows".
+- Real HDR10, done and console-tested (owner: "Sim o PS5 esta com o HDR ativado"):
+  - Driver: the WSI the game links is Mesa's `src/vulkan/wsi/wsi_common_videoout.c` (PS5_Mesa fork; not
+    ps5vk_wsi.c). Worktree `PS5_Longshot_Plus/.local/projects/PS5_Mesa-hdr10`, branch `mgs-hdr10`, commit
+    1c38fdd3df4 (local, not pushed): `PUBLIC int wsi_videoout_set_hdr10(VkFormat, uint64_t pixel_format)` (the caller
+    gives the VideoOut value), the surface formats gain (A2B10G10R10, HDR10_ST2084), create_swapchain uses an HDR10
+    buffer set registered with that pixel format (sets matched by size + pixel format). Built by git-ignored
+    `ps5/local/build-radv-hdr10.sh` into `PS5_Vulkan/.deps/native/radv-release-hdr10` (~4 min); the shared
+    radv-release is untouched.
+  - Local, git-ignored values (from the official SDK: never committed): `ps5/local/radv_archive.txt` (link.sh links
+    that RADV; RADV_ARCHIVE wins), `ps5/local/hdr10_pixel_format.txt` (r2vk/CMakeLists.txt defines
+    `R2_HDR10_PIXEL_FORMAT` for surface.cpp only), `ps5/local/param_overrides.json` (link.sh merges its top-level keys
+    into the game's laid-out param.json: the `attribute` bit that declares HDR; without it the console refuses the PQ
+    buffers with 0x80290003 invalid pixel format; found by comparing the param.json of the SDK's HDR samples).
+    Without these files the game builds and runs as before (weak `wsi_videoout_set_hdr10`, row NOT AVAILABLE).
+  - r2vk: `WGPUSurfaceImpl::hdr` + `setHdr(bool)` (swapchain remade in A2B10G10R10 / HDR10_ST2084, its textures
+    RGB10A2Unorm; a refused HDR10 swapchain is logged and SDR comes back, never through the game's fatal error
+    callback). `fg/fg_hdr.comp`: sRGB to linear, BT.709 to BT.2020, x paper white, the brightest parts (above 0.6 of
+    white) lifted smoothly towards the peak, PQ; `FrameGen::hdr` writes an rgba16f image that blitInto puts into the
+    swapchain image. Every output path goes through it (made, newest, the ring passthrough), sharpening first. The
+    display thread switches HDR between frames (`applyHdr`, big lock), keeps FrameGen while HDR is on, lifts no
+    highlights while the menu is open. `r2vkHdrState()`: 0 SDR, 1 HDR10, 2 refused. `kHdrOutput = true`.
+  - Menu: HDR row "ON" / "ON (REFUSED: SDR)" / "ON (NOT AVAILABLE)" / "OFF"; when on and available, "HDR brightness"
+    (100-400 nits, default 200, settings.ini `hdr_brightness`) and "HDR highlights" (OFF, 400-2000 nits, default 600,
+    `hdr_highlights`).
+  - Console: launch_2026-12-03_10-14-41: the HDR10 set refused (0x80290003), back to SDR while the row said ON (hence
+    state 2 / REFUSED). With the param attribute, launch_2026-12-03_10-51-34: `1920x1080 HDR10 framebuffers registered
+    as set 1, buffers 5-9`, `surface: HDR10 (A2B10G10R10, BT.2100 PQ) output`; 73 min in HDR10 at 120 Hz with frame
+    generation x2/x4, 0 late, 0 dropped; ON/OFF switched ~10 times, fine both ways. Host tests after it: 42/42
+    (present_options_hdr_kept_but_unavailable replaced: no longer true; + hdr_available_where_offered, hdr_state,
+    hdr_nits).
+  - Next: the owner's view of the picture (the brightness defaults may move); then SSAO as the "dynamic shadows".
 
 ## Next
 

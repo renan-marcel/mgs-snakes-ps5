@@ -23,6 +23,12 @@ shift 3
 inputs=("$@")
 sdk=${PS5_PAYLOAD_SDK:?} vulkan=${PS5_VULKAN:?}
 archive=${RADV_ARCHIVE:-$vulkan/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a}
+# The owner's local RADV build, when ps5/local/radv_archive.txt names one (e.g. the HDR10 one): RADV_ARCHIVE wins
+local_radv="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/local/radv_archive.txt"
+if [[ -z ${RADV_ARCHIVE:-} && -s $local_radv ]]; then
+    archive=$(head -n 1 "$local_radv" | tr -d '[:space:]')
+    echo "link.sh: RADV from ps5/local/radv_archive.txt: $archive"
+fi
 export PS5_CLANG=${PS5_CLANG:-$(command -v clang || true)}
 tool="$vulkan/build/host/ps5-native-tool"
 native="$vulkan/tooling/native"
@@ -139,6 +145,19 @@ json.dump(param, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False
 EOF
     fi
     echo "link.sh: title art from $overlay ($(cd "$overlay" && echo *))"
+fi
+# The owner's local param.json values for the game (ps5/local/param_overrides.json, git-ignored: values from the
+# official SDK stay out of the repository): its top-level keys replace the title's
+local_param="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/local/param_overrides.json"
+if [[ $(basename -- "$(dirname -- "$sce_sys")") == game && -s $local_param ]]; then
+    python3 - "$app/sce_sys/param.json" "$local_param" <<'EOF'
+import json, sys
+path, extra = sys.argv[1], json.load(open(sys.argv[2], encoding="utf-8"))
+param = json.load(open(path, encoding="utf-8"))
+param.update(extra)
+json.dump(param, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+print("link.sh: param.json values from ps5/local/param_overrides.json: " + ", ".join(sorted(extra)))
+EOF
 fi
 # the game's local-mode trophy set (ps5/tools/ra-trophies.py build; git-ignored): trophy2/, uds/, uds_local.json
 trophies=$(cd -- "$sce_sys/../.." && pwd)/trophies/sce_sys
