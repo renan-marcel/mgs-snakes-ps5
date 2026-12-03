@@ -339,8 +339,10 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   VK_EXT_swapchain_colorspace when offered; the log shows `instance: VK_EXT_swapchain_colorspace on|not offered` and
   `surface: formats (VkFormat/VkColorSpaceKHR) ...: HDR10 offered | no HDR10 (sRGB only)`. Host tests added
   (present_options_hdr10_offered, present_options_hdr_kept_but_unavailable): run after the console test.
-- Eboot uploaded to /data/homebrew/PPSA99203 and copied to the Metal Gear package. Console test pending: the row,
-  saving it, and the two log lines.
+- Console test (launch_2026-12-03_03-10-53, owner: "Funcionou a opcao mas nao vi muitas mudancas": as expected,
+  the row changes nothing yet): `instance: VK_EXT_swapchain_colorspace on`; `surface: formats 44/0, 50/0: no HDR10
+  (sRGB only)` (B8G8R8A8_UNORM / _SRGB, SRGB_NONLINEAR): confirms the driver is SDR only; settings.ini saves `hdr`.
+  Host tests after it: 40/40.
 - Next for real HDR: PS5_Vulkan WSI (HDR10 format + colour space when VideoOut is in HDR, buffers in the PQ format),
   rebuild RADV; r2vk HDR swapchain + sRGB -> BT.2020 PQ pass with inverse tone mapping in the display thread; menu
   rows for peak nits and UI brightness. Then SSAO as the "dynamic shadows".
