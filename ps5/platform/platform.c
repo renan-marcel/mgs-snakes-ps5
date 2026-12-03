@@ -37,6 +37,7 @@ int scePadClose(int32_t handle);
 int scePadSetVibrationMode(int32_t handle, int32_t mode);
 int scePadSetVibration(int32_t handle, const void *vibration);
 int scePadSetLightBar(int32_t handle, const void *color);
+int scePadResetLightBar(int32_t handle);
 int scePadSetMotionSensorState(int32_t handle, bool enable);
 int sceAudioOutInit(void);
 int sceAudioOutOpen(int32_t user, int32_t type, int32_t index, uint32_t grain, uint32_t rate,
@@ -392,6 +393,15 @@ void
 pad_light_bar(uint8_t r, uint8_t g, uint8_t b)
 {
    pad_player_light_bar(0, r, g, b);
+}
+
+void
+pad_light_bar_reset(void)
+{
+   const struct pad_player_state *state = pad_state(0);
+   if (state == NULL)
+      return;
+   (void)scePadResetLightBar(state->handle);
 }
 
 /* --------------------------------------------------------------- the sound */

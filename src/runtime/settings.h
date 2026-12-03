@@ -114,6 +114,9 @@ struct Settings {
     int frameGeneration = 1;
     bool framePacing = true;  // frames on even lines
     int sharpness = 0;        // 0-100 in 10s
+    // The DualSense light bar shows Snake's life in play: white when full, redder as it drops, pulsing when low
+    // (ps5/game/ps5_lightbar.h); off: the system's colour
+    bool lightBarLife = true;
 #endif
     // While a shader compiles, a generic one (Aurora's ubershader) draws the object instead of it
     // being skipped (Dolphin's hybrid ubershaders). Without it a shader never seen before on this

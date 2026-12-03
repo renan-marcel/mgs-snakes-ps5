@@ -2921,6 +2921,10 @@ void pageControls() {
     heading("BUTTON LAYOUT");
 #ifdef __PROSPERO__
     ps5LayoutRow();
+    if (toggleRow("Light bar shows life", settings::get().lightBarLife,
+                  "The controller's light bar follows Snake's life in play: white when full, redder as he is hurt, "
+                  "pulsing red when it is low. Off: the system's colour."))
+        s_changed = true;
     s_padDevice = true;  // (PS5: the DualSense only)
 #else
     {

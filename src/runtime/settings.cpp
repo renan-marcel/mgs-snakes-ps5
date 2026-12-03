@@ -99,6 +99,7 @@ void set(const std::string& key, const std::string& value) {
         s.frameGeneration = value == "off" ? 0 : value == "2x" ? 2 : value == "3x" ? 3 : value == "4x" ? 4 : 1;
     else if (key == "frame_pacing") s.framePacing = value != "off";
     else if (key == "sharpness") s.sharpness = std::clamp((std::clamp(n, 0, 100) + 5) / 10 * 10, 0, 100);
+    else if (key == "light_bar_life") s.lightBarLife = parseBool(value);
     else if (key.rfind("pad_", 0) == 0 && padBindIndex(key.c_str() + 4) >= 0)
         s.padBind[padBindIndex(key.c_str() + 4)] = n >= -1 && n <= 16 ? n : -1;
 #endif
@@ -353,6 +354,8 @@ void save() {
         fprintf(f, "# PS5, r2vk: sharpening of the shown picture, 0-100 in 10s\n");
         fprintf(f, "sharpness=%d\n", s.sharpness);
     }
+    fprintf(f, "# PS5: the DualSense light bar shows Snake's life in play (white full, red low): 1 on, 0 off\n");
+    fprintf(f, "light_bar_life=%d\n", s.lightBarLife ? 1 : 0);
     fprintf(f, "# PS5: the DualSense position of each GameCube button: 0 cross, 1 circle, 2 square, 3 triangle, 4 touch pad, "
                "6 options, 7 L3, 8 R3, 9 L1, 10 R1, 15 L2, 16 R2, -1 none\n");
     for (int i = 0; i < 8; i++) fprintf(f, "pad_%s=%d\n", kPadBindNames[i], s.padBind[i]);

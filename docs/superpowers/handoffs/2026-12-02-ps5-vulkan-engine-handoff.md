@@ -156,6 +156,23 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   FTP script (scratchpad `upload_tree.py`, 492 s, 5.9 MiB/s, sizes checked).
 - To check on the console: the log line `texture pack .../textures/GGS: 6991 textures`, memory over a long session
   (perf lines; frame generation turns itself off when memory is low), loading hitches.
+- PR #5 (handoff only) merged (cde7f7c).
+
+## Light bar shows life (branch `ps5-lightbar`, not built into an eboot yet, not pushed)
+
+- Owner asked whether the DualSense light bar could follow Snake's life (bright when full, reddening with damage),
+  then: implement it, without generating the eboot at the end.
+- `ps5/game/ps5_lightbar_color.cpp` `lifeColor(life, most, seconds)` (pure): white at full, green and blue fall
+  with the life (half = 255,128,128), at a quarter or less a 1 Hz pulse (100% to 20%), 0 = solid red, no maximum =
+  full. Host test `ps5/r2vk/tests/test_lightbar.cpp` (4 tests; run.sh builds the pure file): 34/34.
+- `ps5/game/ps5_lightbar.cpp` `lightBarTick(show, life, most)`: from `hle_game.cpp gameStateTick` every retrace
+  (`__PROSPERO__`), life from the status record (+0x11E / +0x120, what the LIFE bar shows) while in play; pad written
+  at most 20/s, only on change or every 2 s (a reconnected pad); off/outside play: `pad_light_bar_reset`
+  (new, `scePadResetLightBar`, in the system's export list) once.
+- Setting `light_bar_life` (default on, PS5 only), CONTROLS > "Light bar shows life".
+- Checked: the changed PS5 objects compile (ninja on the objects only, no link), Windows build passes.
+- To do on the console (next eboot): colour at full life, after hits, the low-life pulse, the system colour back in
+  menus/cutscenes and with the setting off.
 
 ## Next
 

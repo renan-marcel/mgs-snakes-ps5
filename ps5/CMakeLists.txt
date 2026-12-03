@@ -41,7 +41,8 @@ endif()
 # M4: the game (PPSA99203). mgs_snakes is the desktop program's target (the top-level CMakeLists.txt);
 # here it gets the PS5 start-up (environment, --disc, log folder) and becomes a title.
 if(TARGET mgs_snakes)
-    target_sources(mgs_snakes PRIVATE game/ps5_startup.cpp game/ps5_heartbeat.cpp game/ps5_pad.cpp game/ps5_controls.cpp game/ps5_audio.cpp)
+    target_sources(mgs_snakes PRIVATE game/ps5_startup.cpp game/ps5_heartbeat.cpp game/ps5_pad.cpp game/ps5_controls.cpp game/ps5_audio.cpp
+        game/ps5_lightbar.cpp game/ps5_lightbar_color.cpp)
     target_link_libraries(mgs_snakes PRIVATE ps5_platform)
     ps5_title(mgs_snakes "${CMAKE_CURRENT_SOURCE_DIR}/game/sce_sys")
 endif()
