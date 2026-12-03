@@ -284,6 +284,11 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   ra-trophies.py build makes the trophy set with it (localConfigurationId NPXS45254_00-...). The data folder stays
   /data/homebrew/PPSA99203 (ps5_startup.cpp kTitleId). Uploaded (param, trophy set, eboot) and copied to the Metal
   Gear folder. The console must register the title again (a new title ID). Console test pending: CreateContext.
+- The new project on the console: the full title folder uploaded to `/data/homebrew/NPXS45254/` (eboot, sce_module,
+  sce_sys with param titleId NPXS45254, trophy set, nptitle.dat; trophies.txt). The game's data stays in
+  /data/homebrew/PPSA99203/ (discs, textures, saves, settings, login, triggers: kTitleId in ps5_startup.cpp), so
+  nothing big was copied. The owner registers NPXS45254 with the loader. (upload_tree.py takes the eboot's SELF->ELF
+  size change for a failure; upload.py does not create folders.)
 
 ## PS5 controller layout and DualSense prompts (2026-12-03)
 
