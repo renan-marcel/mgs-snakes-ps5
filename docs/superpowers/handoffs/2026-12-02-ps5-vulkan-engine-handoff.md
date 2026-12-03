@@ -202,7 +202,10 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 - `ps5/tools/ra-trophies.py` (`fetch`: RA Web API GetGameExtended + badges; `build`: 512² images, platinum 0000 +
   one trophy per achievement, grade by points >=50 gold, >=10 silver, else bronze, trophy_map.json RA ID -> trophy
   ID, runs the tool). Work folder `ps5/trophies/` git-ignored. Dry run with a fake 2-achievement set: 0 errors.
-- Blocked on: the owner's RA Web API key (`ps5/trophies/ra_key.txt`); the site's pages answer 403 to scripts.
+- Fetched with the owner's key (in git-ignored `ps5/trophies/ra_key.txt`; the site's pages answer 403 to scripts):
+  123 achievements, 1200 points, every one with its MemAddr trigger; 123 badges 64x64 in `ps5/trophies/badges/`
+  for the owner's upscale agent. Build with the originals: 0 errors, trophy00_local.ucp 19.9 MB, 68 bronze /
+  52 silver / 3 gold + platinum (owner may want 25-point ones gold).
 - Next: fetch -> badges to the owner's upscale agent -> `upscaled/` -> build -> copy sce_sys/trophy2, uds, uds_local.json
   to the title; then the unlock side (rcheevos triggers offline from achievements.json's MemAddr -> NpUniversalDataSystem
   / NpTrophy2 unlock; open: the system libs' declarations without the SDK's headers in the repo, nptitle.dat).
