@@ -8,7 +8,7 @@ never go in the repository):
     ra_key.txt              your RetroAchievements Web API key (retroachievements.org > Settings > Keys)
     achievements.json       the set as the API returns it (titles, descriptions, points, badges, the triggers)
     badges/<badge>.png      the badges as RetroAchievements has them (64x64): the ones to upscale
-    upscaled/<badge>.png    your upscaled badges, same names (optional; any size, made square 512x512)
+    upscaled/[badges/]<badge>.png  your upscaled badges, same names (optional; upscaled/badges/ first; made 512x512)
     icon.png                the trophy set's icon (optional; else ps5/menu/icon0, else the game's RA icon)
     input_files/            the tool's input (trophies_definition.json, events_definition.json, images/)
     sce_sys/                the tool's output (the local-mode .ucp files), for the title's sce_sys
@@ -92,7 +92,9 @@ def build():
     images.mkdir(parents=True, exist_ok=True)
     upscaled = 0
     for i, a in enumerate(items, start=1):
-        mine = work / "upscaled" / f"{a['BadgeName']}.png"
+        name = f"{a['BadgeName']}.png"
+        mine = next((p for p in (work / "upscaled" / "badges" / name, work / "upscaled" / name) if p.is_file()),
+                    work / "upscaled" / name)
         upscaled += mine.is_file()
         square512(mine if mine.is_file() else work / "badges" / f"{a['BadgeName']}.png").save(images / f"trop{i:04d}.png")
     icon = next(p for p in (work / "icon.png", root / "ps5" / "menu" / "icon0.png", work / "ra_icon.png") if p.is_file())
