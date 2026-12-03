@@ -289,6 +289,14 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   /data/homebrew/PPSA99203/ (discs, textures, saves, settings, login, triggers: kTitleId in ps5_startup.cpp), so
   nothing big was copied. The owner registers NPXS45254 with the loader. (upload_tree.py takes the eboot's SELF->ELF
   size change for a failure; upload.py does not create folders.)
+- The data folder follows the local title ID now: ps5/CMakeLists.txt reads ps5/trophies/title_id.txt and compiles
+  ps5_startup.cpp with R2_PS5_TITLE_ID (set_source_files_properties ... TARGET_DIRECTORY mgs_snakes: the target is
+  the top directory's), so this build reads /data/homebrew/NPXS45254/ (repository default PPSA99203).
+- Full package (owner: "with the roms, mods, etc."): `C:\Users\Renan\Desktop\Metal Gear\NPXS45254` = the build +
+  disc1.rvz / disc2.rvz (from roms/) + textures/GGS (mods/GGS, 6991 files, 2.84 GiB) + the console's settings.ini
+  (login, PS5 layout), r2_env.txt (button preview path moved to NPXS45254), trophies_triggers.txt,
+  r2vk-pipelines.bin, saves/, states/, cache/, an empty buttons/. Not uploaded yet: the console's NPXS45254 folder
+  still has the previous eboot (which reads PPSA99203's data).
 
 ## PS5 controller layout and DualSense prompts (2026-12-03)
 
