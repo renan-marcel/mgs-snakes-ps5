@@ -1,6 +1,6 @@
 // PS5: what the console does not give a title at launch, before main's first line (main.cpp calls it).
 //
-// The title folder is /data/homebrew/PPSA99203/ (ps5/tools: deploy uploads there):
+// The title folder is /data/homebrew/<title ID>/, PPSA99203 by default (ps5/tools: deploy uploads there):
 //   logs/            one log per launch, launch_<date>_<time>.txt (the last 10): this file's lines, then
 //                    everything the game writes to stderr (its session log), on disk line by line
 //   r2_env.txt       optional, NAME=VALUE per line (# comments): the environment a desktop run would have.
@@ -54,7 +54,12 @@ static void installEarlyCrashLog() {
     for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) sigaction(sig, &sa, nullptr);
 }
 
-static constexpr const char* kTitleId = "PPSA99203";
+// The title folder's name: the title ID (ps5/CMakeLists.txt sets R2_PS5_TITLE_ID from the owner's local
+// ps5/trophies/title_id.txt, the ID link.sh gives the title; the repository's otherwise)
+#ifndef R2_PS5_TITLE_ID
+#define R2_PS5_TITLE_ID "PPSA99203"
+#endif
+static constexpr const char* kTitleId = R2_PS5_TITLE_ID;
 
 static void readEnvironment(const std::string& path) {
     FILE* f = fopen(path.c_str(), "r");
