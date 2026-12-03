@@ -227,8 +227,12 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
     sceUserServiceGetInitialUser; unlock = event "_UnlockTrophy" + "_trophy_id" posted on a worker thread.
   - Eboot built and uploaded (with trophies.txt). **Console test pending**: launch, then the log's `[trophy]` lines
     must say "trophy system ready" (init) — then, with triggers, an unlock.
-  - Open: nptitle.dat (the sample has one; local mode may not need it), whether the console's UDS dev setting is
-    on "local".
+  - nptitle.dat: owner asked for it. The SDK has no generator (DevNet issues it per title); the local-mode trophy
+    sample's (NPXS45254_00, a credential) is copied to git-ignored `ps5/trophies/sce_sys/nptitle.dat`, link.sh lays
+    it out (commit eadb64c), uploaded to the console. Never committed (public repo, SIE confidential). Its ID is not
+    PPSA99203: if the log shows 0x80550017 / 0x8055001B (inconsistent NP title ID), delete it and re-test;
+    0x80550016 = needed.
+  - Open: whether the console's UDS dev setting is on "local".
 
 ## Next
 
