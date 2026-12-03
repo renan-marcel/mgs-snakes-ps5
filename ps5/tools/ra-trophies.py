@@ -14,8 +14,6 @@ never go in the repository):
     sce_sys/                the tool's output (the local-mode .ucp files), for the title's sce_sys
     trophy_map.json         RetroAchievements ID -> trophy ID
     trophies.txt            the title folder's trigger list (link.sh copies it next to eboot.bin)
-    title_id.txt            the title ID the console sees (optional): link.sh and the trophy set use it (the data
-                            folder stays the repository's, /data/homebrew/PPSA99203)
     ra_login.txt            a RetroAchievements login, "user token" (optional: else the desktop port's settings.ini):
                             the triggers come from rcheevos' patch request, which needs one (the Web API hashes them)
 
@@ -46,13 +44,6 @@ def fail(message):
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers=agent), timeout=60) as r:
         return r.read()
-
-
-def local_title_id():
-    """ps5/trophies/title_id.txt: the title ID the console sees (optional; the repository's otherwise). An NP title
-    file (nptitle.dat) is only accepted by a title with its own title ID."""
-    path = work / "title_id.txt"
-    return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
 
 
 def achievements():
@@ -207,12 +198,7 @@ def build():
     out = work / "sce_sys"
     out.mkdir(exist_ok=True)
     # the tool reads the title's param.json in its output folder: the game's
-    param = json.loads((root / "ps5" / "game" / "sce_sys" / "param.json").read_text(encoding="utf-8"))
-    title_id = local_title_id()
-    if title_id:  # (the same title ID link.sh gives the title: the trophy set's IDs follow it)
-        param["contentId"] = param["contentId"].replace(param["titleId"], title_id)
-        param["titleId"] = title_id
-    (out / "param.json").write_text(json.dumps(param, indent=2), encoding="utf-8")
+    (out / "param.json").write_bytes((root / "ps5" / "game" / "sce_sys" / "param.json").read_bytes())
     subprocess.run([str(tool), "generate", str(inputs), "-o", str(out)], check=True)
     made = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
     print(f"{len(items)} trophies + platinum ({upscaled} upscaled badges, {len(items) - upscaled} from the 64x64 ones)")

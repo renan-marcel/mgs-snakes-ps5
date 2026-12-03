@@ -301,6 +301,14 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   (eboot.bin / libc.prx only by presence: the FTP server stores them as ELF). PPSA99203 left as it was (a backup).
   Next: the owner registers NPXS45254 with the loader and launches it; read `[trophy] system:` in
   /data/homebrew/NPXS45254/logs (CreateContext with the matching nptitle.dat, then the test trophy 1).
+- REVERTED (owner: with NPXS45254 the game stopped being identified). Back to PPSA99203: link.sh, ra-trophies.py,
+  ps5/CMakeLists.txt and ps5_startup.cpp restored as before 0140d11 (no title ID override, data folder fixed to
+  PPSA99203); ps5/trophies/title_id.txt removed (a copy in the session scratchpad); trophy set rebuilt
+  (PPSA99203_00-...); eboot and sce_sys uploaded to /data/homebrew/PPSA99203 and checked there (param titleId
+  PPSA99203). The PC package renamed back to Metal Gear/PPSA99203 (r2_env preview path back too). Left as they are:
+  the console's /data/homebrew/NPXS45254 (5.4 GB, the owner deletes it when they like) and the owner's own
+  NPXS45254 .exfat image in the Metal Gear folder. The trophy system is back to CreateContext 0x8055001b (the
+  sample nptitle.dat is NPXS45254_00): the system trophy needs an NP title file made for PPSA99203.
 
 ## PS5 controller layout and DualSense prompts (2026-12-03)
 
