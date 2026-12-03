@@ -158,7 +158,7 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   (perf lines; frame generation turns itself off when memory is low), loading hitches.
 - PR #5 (handoff only) merged (cde7f7c).
 
-## Light bar shows life (branch `ps5-lightbar`, not built into an eboot yet, not pushed)
+## Light bar shows life (branch `ps5-lightbar`, merged in PR #6)
 
 - Owner asked whether the DualSense light bar could follow Snake's life (bright when full, reddening with damage),
   then: implement it, without generating the eboot at the end.
@@ -385,6 +385,9 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
     panels became visible green and shadows lighter. Fix: fg_hdr.comp decodes with a 2.2 power (`sdrToLinear`).
     Console: owner "Feito ficou bom". Host tests after it: 42/42.
   - Next: SSAO as the "dynamic shadows" (when the owner asks); possible later: an HDR gamma row (2.2 / 2.4 / sRGB).
+- PR #6 (branch `ps5-lightbar`: light bar, title art, controller layout, RetroAchievements trophies, HDR10; 26
+  commits, the whole diff checked for SDK values, keys and local files) merged into main (40726fa, 2026-12-03).
+  The Mesa HDR10 branch (`mgs-hdr10`) stays local: its origin, mihawk-99/PS5_Mesa, is a third party's repository.
 
 ## Next
 
