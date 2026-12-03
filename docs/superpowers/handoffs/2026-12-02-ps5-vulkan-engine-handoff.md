@@ -295,8 +295,12 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 - Full package (owner: "with the roms, mods, etc."): `C:\Users\Renan\Desktop\Metal Gear\NPXS45254` = the build +
   disc1.rvz / disc2.rvz (from roms/) + textures/GGS (mods/GGS, 6991 files, 2.84 GiB) + the console's settings.ini
   (login, PS5 layout), r2_env.txt (button preview path moved to NPXS45254), trophies_triggers.txt,
-  r2vk-pipelines.bin, saves/, states/, cache/, an empty buttons/. Not uploaded yet: the console's NPXS45254 folder
-  still has the previous eboot (which reads PPSA99203's data).
+  r2vk-pipelines.bin, saves/, states/, cache/, an empty buttons/.
+- Uploaded whole to `/data/homebrew/NPXS45254/` (textures 6991 files in 640 s; the rest 2.34 GiB in 159 s; the new
+  eboot). Checked against the package: 7014 files local, 7014 on the console, none missing, no size difference
+  (eboot.bin / libc.prx only by presence: the FTP server stores them as ELF). PPSA99203 left as it was (a backup).
+  Next: the owner registers NPXS45254 with the loader and launches it; read `[trophy] system:` in
+  /data/homebrew/NPXS45254/logs (CreateContext with the matching nptitle.dat, then the test trophy 1).
 
 ## PS5 controller layout and DualSense prompts (2026-12-03)
 
