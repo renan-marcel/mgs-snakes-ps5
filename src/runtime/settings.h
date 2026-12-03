@@ -80,8 +80,9 @@ struct Settings {
 #endif
 #ifdef __PROSPERO__
     // PS5: the DualSense position of each GameCube button - A, B, X, Y, Z, L, R, START - as numbers that never change
-    // (ps5/game/ps5_controls.h Pos; -1 none); settings.ini pad_<button>. Nintendo face buttons, L1 / R1 L / R, R2 Z.
-    int padBind[8] = {1, 0, 3, 2, 16, 9, 10, 6};
+    // (ps5/game/ps5_controls.h Pos; -1 none); settings.ini pad_<button>. The PS5 (MGS1) face buttons (A circle, B square,
+    // X cross, Y triangle), L1 / R1 L / R, R2 Z.
+    int padBind[8] = {1, 2, 0, 3, 16, 9, 10, 6};
 #endif
     // The keyboard and mouse (input.cpp kbm): 0 Metal Gear Solid 2's Master Collection layout B (keyboard
     // and mouse: the weapon on the left click, first person on the wheel click or C, the view with the

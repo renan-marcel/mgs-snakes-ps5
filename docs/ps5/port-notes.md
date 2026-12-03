@@ -182,9 +182,9 @@ python ps5/tools/title-assets.py     # Windows, Pillow + LLVM clang++: -> ps5/me
 Rebuilt after the DualSense reference (PS5 Longshot Plus): bindings by position, face-button presets, the menu on a
 chord. `ps5/game/ps5_controls.cpp` holds them; every change is behind `__PROSPERO__`.
 
-| GameCube | DualSense (default: Nintendo preset) |
+| GameCube | DualSense (default: PS5 (MGS1) preset) |
 |---|---|
-| A / B / X / Y | ○ / ✕ / △ / □ |
+| A / B / X / Y | ○ / □ / ✕ / △ (action, weapon, crouch, first person: as Metal Gear Solid on the PlayStation) |
 | L / R (click and full analog) | L1 / R1 |
 | Z | R2 (past 8000 / 32767 of its travel) |
 | START | Options |
@@ -192,8 +192,8 @@ chord. `ps5/game/ps5_controls.cpp` holds them; every change is behind `__PROSPER
 | (free) | L2, L3 / R3 (Lower weapon), touch pad |
 | the port's menu | touch pad click (alone, or with Options); Options does not reach the game during the chord |
 
-- Presets (Controls > Controller layout) change the face buttons only: Nintendo (above), Xbox / PC (A ✕, B ○, X □,
-  Y △), Swap face (A ✕, B ○, X △, Y □); any button set by hand (Controls > GameCube buttons) makes it Custom.
+- Presets (Controls > Controller layout) change the face buttons only: PS5 (MGS1) (above, the default), Nintendo (A ○, B ✕,
+  X △, Y □), Xbox / PC (A ✕, B ○, X □, Y △), Swap face (A ✕, B ○, X △, Y □); any button set by hand (Controls > GameCube buttons) makes it Custom.
 - Saved in settings.ini as `pad_a` .. `pad_start` = a position number that never changes: 0 cross, 1 circle,
   2 square, 3 triangle, 4 touch pad, 6 options, 7 L3, 8 R3, 9 L1, 10 R1, 15 L2, 16 R2, -1 none.
 - input.cpp `setUpControllers` writes them into Aurora's profile of port 1's controller on each new controller and

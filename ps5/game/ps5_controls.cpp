@@ -102,7 +102,7 @@ const int* choices(int& count) {
 }
 
 void defaults(int binds[GcCount]) {
-    applyPreset(PresetNintendo, binds);
+    applyPreset(PresetPs5, binds);
     binds[GcZ] = PosRTrigger;
     binds[GcL] = PosLShoulder;
     binds[GcR] = PosRShoulder;

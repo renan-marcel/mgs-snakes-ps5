@@ -3135,7 +3135,7 @@ void pageControls() {
     }
 #ifdef __PROSPERO__
     heading("DUALSENSE");
-    if (buttonRow("Reset to defaults", "RESET", "Puts back the original buttons (Nintendo layout, L1 / R1 as L / R, R2 as Z) and hotkeys.")) {
+    if (buttonRow("Reset to defaults", "RESET", "Puts back the original buttons (PS5 (MGS1) layout, L1 / R1 as L / R, R2 as Z) and hotkeys.")) {
         ps5::controls::defaults(settings::get().padBind);
         ps5::controls::changed();
         s_changed = true;

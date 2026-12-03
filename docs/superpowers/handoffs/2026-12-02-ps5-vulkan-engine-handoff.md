@@ -281,6 +281,9 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   on the console. Desktop unchanged.
 - Eboot uploaded; r2_env.txt also has `R2_BUTTON_PREVIEW=/data/homebrew/PPSA99203/buttons` (the drawn icons as
   PNGs, to check the look): **remove it and R2_TROPHY_TEST after the test**. Console test pending.
+- Owner: PS5 (MGS1) is the default on the PS5 (settings.h padBind {1, 2, 0, 3, ...}, ps5_controls defaults(),
+  the menu's Reset text, port-notes table). The console had XBOX / PC saved: its settings.ini pad_a/b/x/y set to
+  1/2/0/3 (a copy of the old file kept in the session scratchpad).
 
 ## Next
 
