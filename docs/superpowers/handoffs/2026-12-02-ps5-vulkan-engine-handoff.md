@@ -277,6 +277,8 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   nptitle.dat (NPXS45254_00) does not match PPSA99203 (Initialize passes). Next: try without nptitle.dat, else a
   title ID matching it.
 - pic0/pic1 regenerated from the owner's new ps5/menu/pic0.png (1672x941 -> 3840x2160 BC7, PSNR 48.8 dB) and uploaded.
+- Full title folder (fresh build) copied to `C:\Users\Renan\Desktop\Metal Gear\PPSA99203` (eboot, sce_module, sce_sys
+  with art + local trophy set + the sample nptitle.dat, trophies.txt); no discs, textures or saves (the owner's).
 
 ## PS5 controller layout and DualSense prompts (2026-12-03)
 
