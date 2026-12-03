@@ -352,7 +352,7 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 - Real HDR10, done and console-tested (owner: "Sim o PS5 esta com o HDR ativado"):
   - Driver: the WSI the game links is Mesa's `src/vulkan/wsi/wsi_common_videoout.c` (PS5_Mesa fork; not
     ps5vk_wsi.c). Worktree `PS5_Longshot_Plus/.local/projects/PS5_Mesa-hdr10`, branch `mgs-hdr10`, commit
-    1c38fdd3df4 (local, not pushed): `PUBLIC int wsi_videoout_set_hdr10(VkFormat, uint64_t pixel_format)` (the caller
+    1c38fdd3df4 (in renan-marcel/PS5_Mesa, see below): `PUBLIC int wsi_videoout_set_hdr10(VkFormat, uint64_t pixel_format)` (the caller
     gives the VideoOut value), the surface formats gain (A2B10G10R10, HDR10_ST2084), create_swapchain uses an HDR10
     buffer set registered with that pixel format (sets matched by size + pixel format). Built by git-ignored
     `ps5/local/build-radv-hdr10.sh` into `PS5_Vulkan/.deps/native/radv-release-hdr10` (~4 min); the shared
@@ -387,7 +387,14 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   - Next: SSAO as the "dynamic shadows" (when the owner asks); possible later: an HDR gamma row (2.2 / 2.4 / sRGB).
 - PR #6 (branch `ps5-lightbar`: light bar, title art, controller layout, RetroAchievements trophies, HDR10; 26
   commits, the whole diff checked for SDK values, keys and local files) merged into main (40726fa, 2026-12-03).
-  The Mesa HDR10 branch (`mgs-hdr10`) stays local: its origin, mihawk-99/PS5_Mesa, is a third party's repository.
+- Owner: "O Ps5_Mesa faca no meu FORK ... e faca o apontamento no repositorio" (2026-12-03):
+  - renan-marcel/PS5_Mesa: branch `mgs-hdr10` pushed, PR #1 merged into its main (13d2910; 1c38fdd inside). The
+    local clone (`PS5_Longshot_Plus/.local/projects/PS5_Mesa`) has it as remote `fork` (origin stays mihawk-99).
+  - renan-marcel/PS5_Vulkan (PS5_Longshot_Plus's submodule `ps5/deps/PS5_Vulkan`): `tools/build-radv.sh` pins
+    1c38fdd3df432de57b0f8874c2209edc4eac7d08 (was 1ba9874), README names the fork; PR #1 merged (3929c45), local main
+    there. So the next `tools/build-radv.sh release` makes radv-release with HDR10, and `ps5/local/radv_archive.txt`
+    (radv-release-hdr10) can go. PS5_Longshot_Plus's own submodule pointer (still 05d9c17) is not committed: that
+    repo is on the owner's branch fix/gpu-skip-bit63 with its own uncommitted changes.
 
 ## Next
 
