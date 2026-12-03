@@ -270,6 +270,14 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   GET 0, POST 1, header overwrite 0); `sceNetInit` is not in the PS5 SDK at all, so its call is gone.
   Note: a change to link.sh alone does not relink (touch a source). Eboot uploaded; console test pending.
 
+- **Console logs 2026-12-03 00:38-00:53: HTTPS and the login work.** `libSceHttp: net pool 0xbb9, ssl 0x2, http
+  0x102`; the browser sign-in logged in; `triggers from RetroAchievements: 123`, then `123 triggers active` on every
+  launch (trophies_triggers.txt 96 KB in the title folder; settings.ini has ra_user + ra_token). The trophy system
+  stops at `CreateContext 0x8055001b` = SCE_NP_ERROR_TITLE_ID_IN_PARAM_SFO_NOT_MATCHED_TO_NP_TITLE_ID: the sample's
+  nptitle.dat (NPXS45254_00) does not match PPSA99203 (Initialize passes). Next: try without nptitle.dat, else a
+  title ID matching it.
+- pic0/pic1 regenerated from the owner's new ps5/menu/pic0.png (1672x941 -> 3840x2160 BC7, PSNR 48.8 dB) and uploaded.
+
 ## PS5 controller layout and DualSense prompts (2026-12-03)
 
 - Owner's picks: a "PS5 (MGS1)" preset in Controller layout, as Metal Gear Solid on the PlayStation: GameCube A
