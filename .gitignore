@@ -25,3 +25,5 @@ CLAUDE.md
 ps5/menu/
 # The PS5 trophy set from RetroAchievements (ps5/tools/ra-trophies.py): their data and the console SDK output
 ps5/trophies/
+# The PS5 title's local code that calls the console SDK's libraries (ps5/local/ps5_trophy_system.cpp)
+ps5/local/

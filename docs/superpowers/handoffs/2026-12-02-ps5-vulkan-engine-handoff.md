@@ -190,7 +190,7 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 - The laid-out sce_sys (param.json with the new name, icon0, pic0, pic1) was uploaded to
   /data/homebrew/PPSA99203/sce_sys/ without a new eboot; the owner checks the tile and backgrounds.
 
-## Trophies from RetroAchievements (local mode; in progress)
+## Trophies from RetroAchievements (local mode; unlock side built, console test pending)
 
 - Owner: the console is in development mode; make the trophy files from RetroAchievements game 3535 and extract the
   badges for an agent to upscale; later the game's RA triggers unlock them.
@@ -203,12 +203,32 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   one trophy per achievement, grade by points >=50 gold, >=10 silver, else bronze, trophy_map.json RA ID -> trophy
   ID, runs the tool). Work folder `ps5/trophies/` git-ignored. Dry run with a fake 2-achievement set: 0 errors.
 - Fetched with the owner's key (in git-ignored `ps5/trophies/ra_key.txt`; the site's pages answer 403 to scripts):
-  123 achievements, 1200 points, every one with its MemAddr trigger; 123 badges 64x64 in `ps5/trophies/badges/`
+  123 achievements, 1200 points (MemAddr = trigger hashes only, see below); 123 badges 64x64 in `ps5/trophies/badges/`
   for the owner's upscale agent. Build with the originals: 0 errors, trophy00_local.ucp 19.9 MB, 68 bronze /
   52 silver / 3 gold + platinum (owner may want 25-point ones gold).
-- Next: fetch -> badges to the owner's upscale agent -> `upscaled/` -> build -> copy sce_sys/trophy2, uds, uds_local.json
-  to the title; then the unlock side (rcheevos triggers offline from achievements.json's MemAddr -> NpUniversalDataSystem
-  / NpTrophy2 unlock; open: the system libs' declarations without the SDK's headers in the repo, nptitle.dat).
+- Upscaled badges (owner's agent, `ps5/trophies/upscaled/badges/`) built: 0 errors, trophy00_local.ucp 38.9 MB;
+  link.sh copies trophy2/, uds/, uds_local.json (and trophies.txt) into the game's title folder.
+- Correction: the Web API's `MemAddr` is only an MD5 of the trigger, not the trigger. The real triggers come from
+  rcheevos' own patch request (`dorequest.php?r=patch`), which needs a RetroAchievements login (user + token).
+  `ra-trophies.py fetch` now asks for it: `ps5/trophies/ra_login.txt` ("user token"), RA_USER/RA_TOKEN, or the
+  desktop port's settings.ini (ra_user/ra_token). **Waiting on the owner's login**: until then trophies.txt has
+  no triggers and nothing unlocks (build warns "123 achievements have no trigger").
+- Unlock side, done (2026-12-02):
+  - Public (`__PROSPERO__`): `ps5/game/ps5_trophy_list.{h,cpp}` (pure: trophies.txt "ra_id<TAB>trophy_id<TAB>trigger",
+    trophies_unlocked.txt; host test `test_trophy_list.cpp`, 36/36), `ps5/game/ps5_trophies.{h,cpp}`: rcheevos
+    `rc_runtime` with the triggers, `rc_runtime_do_frame` every retrace from hw.cpp onVi after `ra::frame()`, peek =
+    MEM1 little-endian like rc_client's; a trigger logs `[trophy]`, appends to trophies_unlocked.txt, deactivates,
+    and calls `ps5::trophySystemUnlock(id)`. Ruling: triggers paused while any options-menu cheat is on (reset when
+    they go off) — cost if wrong: cheaters get no trophies. Weak no-op `trophySystemStart/Unlock` when no local file.
+  - Local, git-ignored `ps5/local/ps5_trophy_system.cpp` (CMake adds it when it exists): the payload SDK has no
+    UDS stubs, so it loads `/system/common/lib/libSceNpUniversalDataSystem.sprx` (sysmodule 0x0105 +
+    sceKernelLoadStartModule) and `sceKernelDlsym`s Initialize/CreateContext/RegisterContext/CreateHandle/
+    CreateEvent/EventPropertyObjectSetInt32/PostEvent/DestroyEvent; init with pool 16 KiB, context for
+    sceUserServiceGetInitialUser; unlock = event "_UnlockTrophy" + "_trophy_id" posted on a worker thread.
+  - Eboot built and uploaded (with trophies.txt). **Console test pending**: launch, then the log's `[trophy]` lines
+    must say "trophy system ready" (init) — then, with triggers, an unlock.
+  - Open: nptitle.dat (the sample has one; local mode may not need it), whether the console's UDS dev setting is
+    on "local".
 
 ## Next
 

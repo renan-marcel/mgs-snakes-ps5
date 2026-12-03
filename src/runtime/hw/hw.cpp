@@ -23,6 +23,9 @@
 #include "gx_fifo.h"
 #include "ax_dsp.h"
 #include "musyx_dsp.h"
+#ifdef __PROSPERO__
+#include "../../../ps5/game/ps5_trophies.h"
+#endif
 
 namespace rt {
 
@@ -198,6 +201,9 @@ void onVi() {
     gameStateTick();     // [state] lines (hle_game.cpp)
     if (s_discChosen.exchange(false)) startDiscChange();  // (disc 2 chosen in the menu meanwhile)
     ra::frame();         // RetroAchievements: server replies, then this frame's checks (Dolphin: once per field too)
+#ifdef __PROSPERO__
+    ps5::trophiesFrame();  // PS5: the set's triggers, offline, unlocking console trophies (ps5/game/ps5_trophies.h)
+#endif
     viFrameHook();
     // The timer fires a little late every time (and the guest may be busy for a moment): counting
     // the next period from the actual retrace ran 60 fps at ~59 and 144 at ~139. Schedule early by

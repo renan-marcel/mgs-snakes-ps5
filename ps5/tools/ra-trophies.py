@@ -12,7 +12,10 @@ never go in the repository):
     icon.png                the trophy set's icon (optional; else ps5/menu/icon0, else the game's RA icon)
     input_files/            the tool's input (trophies_definition.json, events_definition.json, images/)
     sce_sys/                the tool's output (the local-mode .ucp files), for the title's sce_sys
-    trophy_map.json         RetroAchievements ID -> trophy ID (for the game's unlock side)
+    trophy_map.json         RetroAchievements ID -> trophy ID
+    trophies.txt            the title folder's trigger list (link.sh copies it next to eboot.bin)
+    ra_login.txt            a RetroAchievements login, "user token" (optional: else the desktop port's settings.ini):
+                            the triggers come from rcheevos' patch request, which needs one (the Web API hashes them)
 
 Grades from RetroAchievements points: 50 and up gold, 10 and up silver, else bronze; trophy 0000 is a platinum for
 all of them. The SDK tool: PS5_SDK (default C:\\Users\\Renan\\Desktop\\PS5_SDK_11.000)\\host_tools\\bin.
@@ -21,6 +24,7 @@ import json
 import os
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -69,6 +73,51 @@ def fetch():
         (work / "ra_icon.png").write_bytes(get("https://media.retroachievements.org" + data["ImageIcon"]))
     points = sum(int(a["Points"]) for a in items)
     print(f"{data.get('Title')}: {len(items)} achievements, {points} points; badges in {badges}")
+    triggers()
+
+
+def ra_login():
+    """(user, token) of a RetroAchievements login: ps5/trophies/ra_login.txt ("user token"), RA_USER + RA_TOKEN, or
+    the desktop port's settings.ini (ra_user / ra_token, saved by its ACHIEVEMENTS page)"""
+    login = work / "ra_login.txt"
+    if login.is_file():
+        parts = login.read_text(encoding="utf-8").split()
+        if len(parts) >= 2:
+            return parts[0], parts[1]
+    if os.environ.get("RA_USER") and os.environ.get("RA_TOKEN"):
+        return os.environ["RA_USER"], os.environ["RA_TOKEN"]
+    places = [root / "build" / "windows" / "user" / "settings.ini", root / "user" / "settings.ini",
+              Path(os.environ.get("APPDATA", "")) / "Twin Snakes Recomp" / "settings.ini"]
+    for ini in places:
+        if ini.is_file():
+            values = dict(line.split("=", 1) for line in ini.read_text(encoding="utf-8", errors="replace").splitlines()
+                          if "=" in line and not line.startswith("#"))
+            if values.get("ra_user", "-") not in ("", "-") and values.get("ra_token"):
+                return values["ra_user"].strip(), values["ra_token"].strip()
+    return None
+
+
+def triggers():
+    """The real triggers (the Web API gives only their hashes): rcheevos' own patch request, with a login"""
+    login = ra_login()
+    if not login:
+        print("no RetroAchievements login (ra_login.txt, or log in on the desktop port's ACHIEVEMENTS page): "
+              "the triggers are not fetched, and the game unlocks nothing until they are")
+        return
+    user, token = login
+    query = urllib.parse.urlencode({"r": "patch", "u": user, "t": token, "g": GAME})
+    patch = json.loads(get(f"https://retroachievements.org/dorequest.php?{query}"))
+    if not patch.get("Success", True) or "PatchData" not in patch:
+        fail(f"the patch request failed: {patch.get('Error') or patch.get('Code') or 'no PatchData'}")
+    memaddr = {int(a["ID"]): a["MemAddr"] for a in patch["PatchData"].get("Achievements", []) if a.get("MemAddr")}
+    data, items = achievements()
+    found = 0
+    for a in data["Achievements"].values():
+        if int(a["ID"]) in memaddr:
+            a["Trigger"] = memaddr[int(a["ID"])]
+            found += 1
+    (work / "achievements.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(f"triggers: {found} of {len(items)}")
 
 
 def square512(path):
@@ -134,6 +183,14 @@ def build():
                                                      encoding="utf-8")
     (inputs / "events_definition.json").write_text(json.dumps({"events": []}, indent=4), encoding="utf-8")
     (work / "trophy_map.json").write_text(json.dumps(mapping, indent=1), encoding="utf-8")
+    # the title folder's trigger list (ps5/game/ps5_trophy_list.h): RA ID, trophy ID, MemAddr, tab-separated
+    with open(work / "trophies.txt", "w", encoding="utf-8", newline="\n") as f:
+        f.write("# ra_id\ttrophy_id\tmemaddr (ps5/tools/ra-trophies.py)\n")
+        for a in items:
+            f.write(f"{a['ID']}\t{mapping[str(a['ID'])]}\t{a.get('Trigger') or ''}\n")
+    with_trigger = sum(1 for a in items if a.get("Trigger"))
+    if with_trigger < len(items):
+        print(f"warning: {len(items) - with_trigger} achievements have no trigger (fetch with a login): they never unlock")
 
     tool = sdk / "host_tools" / "bin" / "np-universal-data-system-local-tool.exe"
     if not tool.is_file():

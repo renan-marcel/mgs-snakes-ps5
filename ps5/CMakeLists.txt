@@ -42,7 +42,14 @@ endif()
 # here it gets the PS5 start-up (environment, --disc, log folder) and becomes a title.
 if(TARGET mgs_snakes)
     target_sources(mgs_snakes PRIVATE game/ps5_startup.cpp game/ps5_heartbeat.cpp game/ps5_pad.cpp game/ps5_controls.cpp game/ps5_audio.cpp
-        game/ps5_lightbar.cpp game/ps5_lightbar_color.cpp)
+        game/ps5_lightbar.cpp game/ps5_lightbar_color.cpp game/ps5_trophies.cpp game/ps5_trophy_list.cpp)
+    target_link_libraries(mgs_snakes PRIVATE rcheevos)
+    # The console's trophy system: the owner's local file (git-ignored; it calls the system's Universal Data System),
+    # built when it is there. Without it ps5_trophies.cpp's weak no-ops stand in: nothing unlocks.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/local/ps5_trophy_system.cpp")
+        target_sources(mgs_snakes PRIVATE local/ps5_trophy_system.cpp)
+        message(STATUS "PS5: the trophy system from ps5/local/ps5_trophy_system.cpp")
+    endif()
     target_link_libraries(mgs_snakes PRIVATE ps5_platform)
     ps5_title(mgs_snakes "${CMAKE_CURRENT_SOURCE_DIR}/game/sce_sys")
 endif()

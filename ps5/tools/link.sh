@@ -125,10 +125,11 @@ EOF
 fi
 # the game's local-mode trophy set (ps5/tools/ra-trophies.py build; git-ignored): trophy2/, uds/, uds_local.json
 trophies=$(cd -- "$sce_sys/../.." && pwd)/trophies/sce_sys
-rm -rf "$app/sce_sys/trophy2" "$app/sce_sys/uds" "$app/sce_sys/uds_local.json"
+rm -rf "$app/sce_sys/trophy2" "$app/sce_sys/uds" "$app/sce_sys/uds_local.json" "$app/trophies.txt"
 if [[ $(basename -- "$(dirname -- "$sce_sys")") == game && -f $trophies/trophy2/trophy00_local.ucp ]]; then
     cp -r "$trophies/trophy2" "$trophies/uds" "$app/sce_sys/"
     cp "$trophies/uds_local.json" "$app/sce_sys/"
+    [[ -f $trophies/../trophies.txt ]] && cp "$trophies/../trophies.txt" "$app/trophies.txt"  # (the triggers)
     echo "link.sh: trophies from $trophies"
 fi
 (cd "$vulkan/runtime" && sha256sum --check --strict --quiet libc.prx.sha256)
