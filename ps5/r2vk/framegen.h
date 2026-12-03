@@ -43,8 +43,12 @@ public:
 
     // Sharpening (M2 Task 5, fg_sharpen): `source` sharpened by `amount` (0-1) into the sharp image, returned (rgba8,
     // GENERAL, for blitInto). Ring: the game's ring frame `ring` as it is (frame generation not running).
-    enum class Source { Made, Newest, Ring };
+    enum class Source { Made, Newest, Ring, Sharp };  // (Sharp: the sharp image, for hdr only)
     VkImage sharpen(VkCommandBuffer cb, Source source, size_t ring, float amount);
+    // HDR10 output (fg_hdr): `source` turned into BT.2100 PQ in the hdr image, returned (rgba16f, GENERAL, for
+    // blitInto into an HDR10 swapchain image). The game's white at paperNits, its highlights lifted up to peakNits
+    // (= paperNits: none). Ring: the game's ring frame `ring` as it is.
+    VkImage hdr(VkCommandBuffer cb, Source source, size_t ring, float paperNits, float peakNits);
 
     // On the console (R2_FG_SELFTEST=1): a pattern moved 8 px is made at t = 0.5 moved 4 px ("framegen shift ok"),
     // two unrelated pictures give the new one ("framegen cut ok"), a soft edge sharpened at 1 is steeper and at 0
@@ -71,7 +75,7 @@ private:
     std::vector<WGPUTextureImpl*> ring_;
     bool ok_ = false, fresh_ = true;
     int cur_ = 0, count_ = 0;
-    Image frames_[2], lumas_[2], raw_, vectors_, made_, sharp_;
+    Image frames_[2], lumas_[2], raw_, vectors_, made_, sharp_, hdr_;
     VkBuffer totals_ = VK_NULL_HANDLE;
     VmaAllocation totalsAllocation_ = nullptr;
     std::vector<VkImageView> ringViews_;
@@ -79,12 +83,15 @@ private:
     VkDescriptorSetLayout twoLayout_ = VK_NULL_HANDLE, flowLayout_ = VK_NULL_HANDLE, synthLayout_ = VK_NULL_HANDLE;
     VkPipelineLayout two_ = VK_NULL_HANDLE, flow_ = VK_NULL_HANDLE, synth_ = VK_NULL_HANDLE;
     VkPipeline copyPipe_ = VK_NULL_HANDLE, lumaPipe_ = VK_NULL_HANDLE, flowPipe_ = VK_NULL_HANDLE,
-               medianPipe_ = VK_NULL_HANDLE, synthPipe_ = VK_NULL_HANDLE, sharpPipe_ = VK_NULL_HANDLE;
+               medianPipe_ = VK_NULL_HANDLE, synthPipe_ = VK_NULL_HANDLE, sharpPipe_ = VK_NULL_HANDLE,
+               hdrPipe_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
     std::vector<VkDescriptorSet> copySets_;  // [ring * 2 + slot]
     VkDescriptorSet lumaSets_[2]{}, flowSets_[2]{}, medianSet_ = VK_NULL_HANDLE, synthSets_[2]{};
     VkDescriptorSet sharpMadeSet_ = VK_NULL_HANDLE, sharpFrameSets_[2]{};
     std::vector<VkDescriptorSet> sharpRingSets_;
+    VkDescriptorSet hdrMadeSet_ = VK_NULL_HANDLE, hdrFrameSets_[2]{}, hdrSharpSet_ = VK_NULL_HANDLE;
+    std::vector<VkDescriptorSet> hdrRingSets_;
 };
 
 }  // namespace r2vk

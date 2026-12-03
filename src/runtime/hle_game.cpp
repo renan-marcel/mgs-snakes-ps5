@@ -13,6 +13,9 @@
 #include "gyro.h"
 #include "settings.h"
 #include "table.h"
+#ifdef __PROSPERO__
+#include "../../ps5/game/ps5_lightbar.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -565,6 +568,12 @@ void gameStateTick() {
     static u32 n = 0;
     bootSkipTick();
     cheatsTick();
+#ifdef __PROSPERO__
+    {  // the DualSense light bar: Snake's life, as the LIFE bar shows it (the status record), in play
+        const u32 rec = s_inPlay && settings::get().lightBarLife ? statusRecord() : 0;
+        ps5::lightBarTick(rec != 0, rec ? rd16s(rec + kLife) : 0, rec ? rd16s(rec + kLifeMax) : 0);
+    }
+#endif
     {  // gyro aiming and Invert Y: in first-person view only (firstPersonAim, below)
         static bool was = false;
         static int lines = 0;

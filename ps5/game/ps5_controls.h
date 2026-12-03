@@ -2,8 +2,9 @@
 //
 // Bindings go by position, as the PS5 port's DualSense reference asks: each GameCube button holds a position number
 // (Pos below, SDL3's gamepad order, then the two triggers), saved in settings.ini as pad_<button>=<number>. The numbers
-// never change: a saved file keeps its meaning. The face buttons come in presets (Nintendo, the default; Xbox / PC;
-// Swap face); a button set by hand makes the layout Custom.
+// never change: a saved file keeps its meaning. The face buttons come in presets (Nintendo; PS5, the default, as Metal
+// Gear Solid on the PlayStation; Xbox / PC; Swap face); a button set by hand makes the layout Custom. (Presets are not
+// saved, only the bindings: their numbers may change.)
 //
 // The bindings are written into Aurora's profile of the controller (input.cpp setUpControllers), over whatever it had
 // saved, on every new controller and every change on the Controls page.
@@ -40,7 +41,7 @@ enum Pos : int {
 // The GameCube buttons a player binds (the d-pad and the sticks stay on the DualSense's own).
 enum Gc : int { GcA = 0, GcB, GcX, GcY, GcZ, GcL, GcR, GcStart, GcCount };
 
-enum Preset : int { PresetNintendo = 0, PresetXbox, PresetSwapFace, PresetCustom, PresetCount };
+enum Preset : int { PresetNintendo = 0, PresetPs5, PresetXbox, PresetSwapFace, PresetCustom, PresetCount };
 
 // A trigger counts as pressed past this much of its travel (the reference's 8000 of 32767)
 inline constexpr float kTriggerPress = 8000.f / 32767.f;
@@ -50,7 +51,7 @@ const char* posName(int pos);  // "CIRCLE", "L1", "TOUCH PAD", ...; "-" for none
 // Positions the Controls page offers for a button, in its order
 const int* choices(int& count);
 
-void defaults(int binds[GcCount]);           // the Nintendo preset, L1 / R1 / R2 / Options
+void defaults(int binds[GcCount]);           // the PS5 (MGS1) preset, L1 / R1 / R2 / Options
 void applyPreset(int preset, int binds[GcCount]);  // the face buttons only
 int presetOf(const int binds[GcCount]);      // which preset the face buttons match; PresetCustom if none
 const char* presetName(int preset);

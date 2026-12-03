@@ -80,8 +80,9 @@ struct Settings {
 #endif
 #ifdef __PROSPERO__
     // PS5: the DualSense position of each GameCube button - A, B, X, Y, Z, L, R, START - as numbers that never change
-    // (ps5/game/ps5_controls.h Pos; -1 none); settings.ini pad_<button>. Nintendo face buttons, L1 / R1 L / R, R2 Z.
-    int padBind[8] = {1, 0, 3, 2, 16, 9, 10, 6};
+    // (ps5/game/ps5_controls.h Pos; -1 none); settings.ini pad_<button>. The PS5 (MGS1) face buttons (A circle, B square,
+    // X cross, Y triangle), L1 / R1 L / R, R2 Z.
+    int padBind[8] = {1, 2, 0, 3, 16, 9, 10, 6};
 #endif
     // The keyboard and mouse (input.cpp kbm): 0 Metal Gear Solid 2's Master Collection layout B (keyboard
     // and mouse: the weapon on the left click, first person on the wheel click or C, the view with the
@@ -114,6 +115,14 @@ struct Settings {
     int frameGeneration = 1;
     bool framePacing = true;  // frames on even lines
     int sharpness = 0;        // 0-100 in 10s
+    // HDR10 output (r2vk only): acts only where the display offers HDR10 and r2vk has the output
+    // (r2vkHdrAvailable; the console's display driver offers sRGB only today): kept until then
+    bool hdr = false;
+    int hdrBrightness = 200;  // HDR10: nits of the game's white (80-500)
+    int hdrHighlights = 600;  // HDR10: nits its highlights are lifted to (0: none)
+    // The DualSense light bar shows Snake's life in play: white when full, redder as it drops, pulsing when low
+    // (ps5/game/ps5_lightbar.h); off: the system's colour
+    bool lightBarLife = true;
 #endif
     // While a shader compiles, a generic one (Aurora's ubershader) draws the object instead of it
     // being skipped (Dolphin's hybrid ubershaders). Without it a shader never seen before on this

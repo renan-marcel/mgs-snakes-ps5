@@ -99,6 +99,10 @@ void set(const std::string& key, const std::string& value) {
         s.frameGeneration = value == "off" ? 0 : value == "2x" ? 2 : value == "3x" ? 3 : value == "4x" ? 4 : 1;
     else if (key == "frame_pacing") s.framePacing = value != "off";
     else if (key == "sharpness") s.sharpness = std::clamp((std::clamp(n, 0, 100) + 5) / 10 * 10, 0, 100);
+    else if (key == "hdr") s.hdr = parseBool(value);
+    else if (key == "hdr_brightness") s.hdrBrightness = std::clamp(n, 80, 500);
+    else if (key == "hdr_highlights") s.hdrHighlights = std::clamp(n, 0, 4000);
+    else if (key == "light_bar_life") s.lightBarLife = parseBool(value);
     else if (key.rfind("pad_", 0) == 0 && padBindIndex(key.c_str() + 4) >= 0)
         s.padBind[padBindIndex(key.c_str() + 4)] = n >= -1 && n <= 16 ? n : -1;
 #endif
@@ -352,7 +356,14 @@ void save() {
         fprintf(f, "frame_pacing=%s\n", s.framePacing ? "on" : "off");
         fprintf(f, "# PS5, r2vk: sharpening of the shown picture, 0-100 in 10s\n");
         fprintf(f, "sharpness=%d\n", s.sharpness);
+        fprintf(f, "# PS5, r2vk: HDR10 output where the display offers it: 1 on, 0 off\n");
+        fprintf(f, "hdr=%d\n", s.hdr ? 1 : 0);
+        fprintf(f, "# PS5, r2vk, HDR10: nits of the game's white (80-500) and of its lifted highlights (0 none)\n");
+        fprintf(f, "hdr_brightness=%d\n", s.hdrBrightness);
+        fprintf(f, "hdr_highlights=%d\n", s.hdrHighlights);
     }
+    fprintf(f, "# PS5: the DualSense light bar shows Snake's life in play (white full, red low): 1 on, 0 off\n");
+    fprintf(f, "light_bar_life=%d\n", s.lightBarLife ? 1 : 0);
     fprintf(f, "# PS5: the DualSense position of each GameCube button: 0 cross, 1 circle, 2 square, 3 triangle, 4 touch pad, "
                "6 options, 7 L3, 8 R3, 9 L1, 10 R1, 15 L2, 16 R2, -1 none\n");
     for (int i = 0; i < 8; i++) fprintf(f, "pad_%s=%d\n", kPadBindNames[i], s.padBind[i]);

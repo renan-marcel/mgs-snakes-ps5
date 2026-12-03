@@ -7,6 +7,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "core.h"
 #include "display.h"
@@ -85,6 +87,27 @@ VkSurfaceKHR planeSurface(WGPUInstanceImpl* instance, const VkDisplayModePropert
 
 }  // namespace
 
+// HDR10 from the display driver: the HDR10 RADV (the Mesa fork's mgs-hdr10 branch) has wsi_videoout_set_hdr10, which
+// takes VideoOut's pixel format for 10-bit BT.2100 PQ buffers; with it the surface also offers A2B10G10R10 in
+// HDR10 ST 2084. The value is the owner's local one (R2_HDR10_PIXEL_FORMAT, ps5/r2vk/CMakeLists.txt). Weak: the
+// shared RADV has no such function, and then nothing is offered.
+extern "C" __attribute__((weak)) int wsi_videoout_set_hdr10(VkFormat format, uint64_t pixelFormat);
+
+namespace {
+void offerHdr10() {
+#if defined(R2_HDR10_PIXEL_FORMAT)
+    if (!wsi_videoout_set_hdr10) {
+        log("surface: HDR10: this RADV has no wsi_videoout_set_hdr10 (ps5/local/radv_archive.txt names the HDR10 one)");
+        return;
+    }
+    const int r = wsi_videoout_set_hdr10(VK_FORMAT_A2B10G10R10_UNORM_PACK32, uint64_t(R2_HDR10_PIXEL_FORMAT));
+    log("surface: HDR10: the local pixel format given to the display driver (%d)", r);
+#else
+    log("surface: HDR10: no local pixel format (ps5/local/hdr10_pixel_format.txt)");
+#endif
+}
+}  // namespace
+
 // The swapchain, its images and semaphores, for device, format, usage and presentMode (under the big lock)
 bool WGPUSurfaceImpl::makeSwapchain() {
     VkSurfaceCapabilitiesKHR caps{};
@@ -100,8 +123,8 @@ bool WGPUSurfaceImpl::makeSwapchain() {
     VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     info.surface = surface;
     info.minImageCount = count;
-    info.imageFormat = surfaceFormat(format);
-    info.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    info.imageFormat = hdr ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : surfaceFormat(format);
+    info.imageColorSpace = hdr ? VK_COLOR_SPACE_HDR10_ST2084_EXT : VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
     info.imageExtent = extent;
     info.imageArrayLayers = 1;
     info.imageUsage =
@@ -113,6 +136,11 @@ bool WGPUSurfaceImpl::makeSwapchain() {
     info.presentMode = ::presentMode(presentMode);
     info.clipped = VK_TRUE;
     VkResult r = vk::CreateSwapchainKHR(device->device, &info, nullptr, &swapchain);
+    if (r != VK_SUCCESS && hdr) {  // (no error: the game's error callback is fatal; setHdr goes back to SDR)
+        swapchain = VK_NULL_HANDLE;
+        log("surface: the HDR10 swapchain was not made: vkCreateSwapchainKHR %d", int(r));
+        return false;
+    }
     if (r != VK_SUCCESS) {
         swapchain = VK_NULL_HANDLE;
         error(device, WGPUErrorType_Internal, "vkCreateSwapchainKHR %d (%ux%u, format %d)", int(r), extent.width,
@@ -130,7 +158,7 @@ bool WGPUSurfaceImpl::makeSwapchain() {
         auto* t = new WGPUTextureImpl;
         t->device = device;
         t->image = image;
-        t->format = format;
+        t->format = hdr ? WGPUTextureFormat_RGB10A2Unorm : format;
         t->usage = usage | WGPUTextureUsage_RenderAttachment;
         t->width = extent.width;
         t->height = extent.height;
@@ -186,6 +214,22 @@ bool WGPUSurfaceImpl::changeRate(int hz) {
     }
     log("surface: the %d Hz mode failed; %u mHz again", hz, milliHz);
     if (!open(*old)) log("surface: the %u mHz mode failed too: no display", milliHz);
+    return false;
+}
+
+// HDR10 output on or off: the swapchain made again in A2B10G10R10 / HDR10 ST 2084, or in the game's format and
+// sRGB. Under the big lock, from the display thread. A failed HDR10 swapchain leaves SDR (logged, never fatal).
+bool WGPUSurfaceImpl::setHdr(bool on) {
+    if (on == hdr) return true;
+    if (!device || !swapchain) return false;
+    hdr = on;
+    dropSwapchain();
+    if (makeSwapchain()) {
+        log("surface: %s output", on ? "HDR10 (A2B10G10R10, BT.2100 PQ)" : "SDR");
+        return true;
+    }
+    hdr = false;
+    if (!makeSwapchain()) log("surface: the SDR swapchain failed too: no display");
     return false;
 }
 
@@ -272,6 +316,25 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, const WGPUSurfaceDe
     }
     std::sort(rates.begin(), rates.end());
     setDisplayRates(rates);
+    {  // The surface's formats (Display > HDR: HDR10 only where the display offers it), once in the log
+        offerHdr10();
+        uint32_t count = 0;
+        vk::GetPhysicalDeviceSurfaceFormatsKHR(instance->physical, surface->surface, &count, nullptr);
+        std::vector<VkSurfaceFormatKHR> vf(count);
+        vk::GetPhysicalDeviceSurfaceFormatsKHR(instance->physical, surface->surface, &count, vf.data());
+        vf.resize(count);
+        std::vector<int> formats, spaces;
+        std::string list;
+        for (const VkSurfaceFormatKHR& f : vf) {
+            formats.push_back(int(f.format));
+            spaces.push_back(int(f.colorSpace));
+            list += (list.empty() ? "" : ", ") + std::to_string(int(f.format)) + "/" + std::to_string(int(f.colorSpace));
+        }
+        const bool hdr10 = hdr10Offered(formats.data(), spaces.data(), int(formats.size()));
+        setHdrOffered(hdr10);
+        log("surface: formats (VkFormat/VkColorSpaceKHR) %s: %s", list.empty() ? "none" : list.c_str(),
+            hdr10 ? "HDR10 offered" : "no HDR10 (sRGB only)");
+    }
     log("surface: display plane %ux%u at %u mHz (%zu modes)", surface->width, surface->height, chosen.refreshRate,
         modes.size());
     return surface;

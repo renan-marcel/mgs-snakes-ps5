@@ -221,6 +221,20 @@ bool Display::applyRate(const R2vkPresentOptions& options) {
     return true;
 }
 
+// HDR10 output as asked (Display > HDR, where r2vkHdrAvailable): the swapchain made again between frames. One that
+// failed is not tried again until HDR is turned off. False: stopping.
+bool Display::applyHdr(bool want) {
+    if (!want) hdrFailed_ = false;
+    if (want == surface_->hdr || (want && hdrFailed_)) return true;
+    if (!lockBig()) return false;
+    if (!surface_->setHdr(want) && want) {
+        hdrFailed_ = true;
+        log("display: HDR10 output could not be set up: SDR");
+    }
+    bigLock().unlock();
+    return true;
+}
+
 void Display::run() {
     WGPUDeviceImpl* device = surface_->device;
     if (const char* e = std::getenv("R2_FG_SELFTEST"); e && std::strcmp(e, "1") == 0) FrameGen::selfTest(device);
@@ -235,6 +249,12 @@ void Display::run() {
         // what to show: the options (r2vk/control.h), the game's frame interval, a gap
         const R2vkPresentOptions options = presentOptions();
         if (!applyRate(options)) return;
+        if (!applyHdr(options.hdr && r2vkHdrAvailable())) return;
+        const bool hdrOn = surface_->hdr;  // (set by this thread only)
+        setHdrState(hdrOn ? 1 : hdrFailed_ ? 2 : 0);
+        // HDR10: the game's white at the brightness asked for; its highlights lifted, but not with the menu open
+        const float paper = float(options.hdrPaperNits);
+        const float peak = options.paused ? paper : float(options.hdrPeakNits);
         const double arrival = nowMs();
         const double gap = lastArrival_ > 0 ? arrival - lastArrival_ : 1e9;
         lastArrival_ = arrival;
@@ -257,11 +277,32 @@ void Display::run() {
         cv_.notify_all();
         if (nowMs() - queuedAt > 1.5 * vsync_) late_++;  // (waited over a line and a half to be taken)
         WGPUTextureImpl* game = frames_[idx].texture;
-        if ((generate || (sharp > 0 && !low)) &&
+        if ((generate || (sharp > 0 && !low) || hdrOn) &&
             (!fg_ || fg_->width() != game->width || fg_->height() != game->height)) {
             fg_.reset();
             fg_ = std::make_unique<FrameGen>(device, game->width, game->height, ring);
         }
+        if (hdrOn && !(fg_ && fg_->ok())) {  // (no HDR10 pass: the PQ picture cannot be made, so SDR)
+            log("display: no HDR10 pass (frame generation's images not made): SDR");
+            surface_->setHdr(false);
+            hdrFailed_ = true;
+            bigLock().unlock();
+            std::lock_guard<std::mutex> l(mutex_);
+            frames_[idx].state = State::Free;  // (this frame not shown; the next one is, in SDR)
+            continue;
+        }
+        // A frame of frame generation's (or the ring's) into the swapchain image: sharpened if asked, turned into
+        // BT.2100 PQ for HDR10 output, then blitted (the blit converts to the swapchain's format)
+        auto output = [&](VkCommandBuffer cb, FrameGen::Source source, size_t ring, WGPUTextureImpl* dst, uint32_t w,
+                          uint32_t h) {
+            VkImage image = source == FrameGen::Source::Made ? fg_->made() : fg_->newest();
+            if (sharp > 0) {
+                image = fg_->sharpen(cb, source, ring, sharp);
+                source = FrameGen::Source::Sharp;
+            }
+            if (hdrOn) image = fg_->hdr(cb, source, ring, paper, peak);
+            blitInto(cb, image, dst, w, h);
+        };
         const bool fgReady = generate && fg_ && fg_->ok();
         if (fgReady) {  // the game's frame into frame generation (its copy, brightness, vectors)
             VkCommandBuffer cb = beginCommands(device);
@@ -269,8 +310,8 @@ void Display::run() {
             submitAlone(device, cb, nullptr, nullptr, {Ref<RefCounted>(game)});
             std::lock_guard<std::mutex> l(mutex_);
             frames_[idx].state = State::Free;
-        } else if (fg_ && ((options.frameGeneration == 0 && sharp == 0) || low)) {
-            fg_.reset();  // (off, or memory low: its frames and vectors given back)
+        } else if (fg_ && !hdrOn && ((options.frameGeneration == 0 && sharp == 0) || low)) {
+            fg_.reset();  // (off, or memory low: its frames and vectors given back; kept for HDR10's pass)
         } else if (fg_) {
             fg_->forget();  // (paused, a gap, nothing to make: the next pair starts again)
         }
@@ -291,8 +332,7 @@ void Display::run() {
                 const float t = float(k) / float(count);
                 if (!show([&](VkCommandBuffer cb, WGPUTextureImpl* dst) {
                         fg_->make(cb, t);
-                        blitInto(cb, sharp > 0 ? fg_->sharpen(cb, FrameGen::Source::Made, 0, sharp) : fg_->made(), dst,
-                                 w, h);
+                        output(cb, FrameGen::Source::Made, 0, dst, w, h);
                     }, at[k - 1], options.pacing)) {
                     return;
                 }
@@ -301,8 +341,7 @@ void Display::run() {
             }
             if (!cut && !newer()) {
                 if (!show([&](VkCommandBuffer cb, WGPUTextureImpl* dst) {
-                        blitInto(cb, sharp > 0 ? fg_->sharpen(cb, FrameGen::Source::Newest, 0, sharp) : fg_->newest(),
-                                 dst, w, h);
+                        output(cb, FrameGen::Source::Newest, 0, dst, w, h);
                     },
                           at[count - 1], options.pacing)) {
                     return;
@@ -311,12 +350,13 @@ void Display::run() {
             } else {
                 skipped_++;
             }
-        } else if (sharp > 0 && fg_ && fg_->ok() && fg_->width() == game->width && fg_->height() == game->height) {
-            // passed through, sharpened: the game's frame through the sharpen pass, blitted into the swapchain image
+        } else if ((sharp > 0 || hdrOn) && fg_ && fg_->ok() && fg_->width() == game->width &&
+                   fg_->height() == game->height) {
+            // passed through, sharpened and/or HDR10: the game's frame through those passes, blitted into the
+            // swapchain image
             const bool ok = show(
                 [&](VkCommandBuffer cb, WGPUTextureImpl* dst) {
-                    blitInto(cb, fg_->sharpen(cb, FrameGen::Source::Ring, size_t(idx), sharp), dst, game->width,
-                             game->height);
+                    output(cb, FrameGen::Source::Ring, size_t(idx), dst, game->width, game->height);
                     std::lock_guard<std::mutex> l(mutex_);
                     frames_[idx].state = State::Free;  // (its last reader is in this submission)
                 },
@@ -348,14 +388,15 @@ void Display::run() {
         const double now = nowMs();
         if (now >= reportAt_) {
             std::lock_guard<std::mutex> l(mutex_);  // (dropped_ is the game thread's)
-            char line[256];
+            char line[320];
             std::snprintf(line, sizeof line,
                           "display: %llu shown, %llu made, %llu skipped, %llu late, %llu dropped, step %.1f ms, "
-                          "game %.1f ms, frame generation %d (x%d), %.0f Hz, sharpness %d",
+                          "game %.1f ms, frame generation %d (x%d), %.0f Hz, sharpness %d, %s",
                           (unsigned long long)shown_, (unsigned long long)made_, (unsigned long long)skipped_,
                           (unsigned long long)late_,
                           (unsigned long long)dropped_, shown_ > 1 ? stepSum_ / double(shown_ - 1) : 0.0, interval_,
-                          options.frameGeneration, generate ? shown : 1, 1000.0 / vsync_, options.sharpness);
+                          options.frameGeneration, generate ? shown : 1, 1000.0 / vsync_, options.sharpness,
+                          hdrOn ? "HDR10" : "SDR");
             log("%s", line);
             setPresentReport(line);
             shown_ = made_ = skipped_ = late_ = dropped_ = 0;

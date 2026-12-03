@@ -17,6 +17,10 @@ sources=()
 for f in formats.cpp tracker.cpp staging.cpp pools.cpp keys.cpp dispatch_select.cpp control.cpp pacing.cpp; do
     if [[ -e $r2vk/$f ]]; then sources+=("$r2vk/$f"); fi
 done
+# the port's pure PS5 game parts (no console calls): the light bar's colour, the trophy lists
+sources+=("$R/ps5/game/ps5_lightbar_color.cpp")
+sources+=("$R/ps5/game/ps5_trophy_list.cpp")
+sources+=("$R/ps5/game/ps5_http_util.cpp")
 clang++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-parameter -I"$r2vk" -I"$r2vk/include" -I"$here" -I"$dawn/include" \
     -I"$B/_deps/dawn-build/gen/include" -I"$dawn/third_party/vulkan-headers/src/include" \
     "$here"/*.cpp "${sources[@]}" -o "$out"

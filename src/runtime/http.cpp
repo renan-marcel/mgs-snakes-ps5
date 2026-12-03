@@ -171,7 +171,7 @@ Response fetch(const Request& r) {
     return out;
 }
 
-#else
+#elif !defined(__PROSPERO__)  // (the PS5: ps5/game/ps5_http.cpp, the console's libSceHttp)
 // libcurl from the system (every desktop Linux and SteamOS has libcurl.so.4), loaded when first
 // needed: no build-time dependency, and the system's certificates.
 namespace {

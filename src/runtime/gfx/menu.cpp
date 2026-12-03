@@ -64,6 +64,7 @@
 #include "../settings.h"
 #ifdef __PROSPERO__
 #include "../../../ps5/game/ps5_controls.h"
+#include "../../../ps5/game/ps5_http.h"
 #endif
 #if defined(__PROSPERO__) && defined(R2_PS5_BOTH_ENGINES)
 #include <r2vk/dispatch.h>
@@ -1103,8 +1104,12 @@ void pageBrowse(settings::Settings& s);
 // --- updates (update.cpp): a newer release, its download and install, the restart into it ---
 void infoRow(const char* text, const std::string& value, const char* help, ImU32 col);  // (below)
 void openUrl(const std::string& url) {
+#ifdef __PROSPERO__
+    ps5::openBrowser(url);  // (the system web browser; SDL has none on the PS5)
+#else
     if (!SDL_OpenURL(url.c_str())) logf("menu", "cannot open %s: %s", url.c_str(), SDL_GetError());
     else logf("menu", "opened %s", url.c_str());
+#endif
 }
 
 bool s_confirmUpdateRestart = false;
@@ -1402,6 +1407,55 @@ void pageDisplay(settings::Settings& s) {
         if (next != cur) {
             s.gfxEngine = next;
             s_changed = true;
+        }
+    }
+#endif
+#if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
+    if (r2vkRunning()) {
+        // HDR10 (r2vk): kept, but acts only where the display offers HDR10 and r2vk has the output
+        const bool available = r2vkHdrAvailable();
+        const bool sel = rowBegin("HDR", available
+                                             ? (r2vkHdrState() == 2
+                                                    ? "HDR10 picture. REFUSED: the console did not take the HDR10 "
+                                                      "picture (the log says why), so it stays SDR."
+                                                    : "HDR10 picture: brighter highlights on an HDR TV (with HDR on in "
+                                                      "the console's video output settings).")
+                                             : "HDR10 picture for HDR TVs. NOT AVAILABLE: the console's display "
+                                               "driver offers SDR only here, so the picture stays SDR. The choice is "
+                                               "kept for when it does.");
+        const int cur = s.hdr ? 1 : 0;
+        const bool refused = cur && available && r2vkHdrState() == 2;  // (the console refused it: SDR, logged)
+        const char* text = !cur ? "OFF" : !available ? "ON (NOT AVAILABLE)" : refused ? "ON (REFUSED: SDR)" : "ON";
+        const int next = choiceStep(cur, 2, selector("hdr", text, cur > 0, cur < 1, sel), sel);
+        if (next != cur) {
+            s.hdr = next != 0;
+            s_changed = true;
+        }
+        if (s.hdr && available) {
+            // the game's white, in nits, and how far its brightest parts are lifted
+            static const int kWhite[] = {100, 140, 200, 260, 320, 400};
+            static const int kPeak[] = {0, 400, 600, 800, 1000, 1500, 2000};
+            auto nitsRow = [&](const char* name, const char* id, const char* help, int& value, const int* list, int n) {
+                const bool rowSel = rowBegin(name, help);
+                int at = 0;
+                for (int i = 0; i < n; i++)
+                    if (std::abs(list[i] - value) < std::abs(list[at] - value)) at = i;
+                char buf[24];
+                if (list[at] == 0) std::snprintf(buf, sizeof buf, "OFF");
+                else std::snprintf(buf, sizeof buf, "%d NITS", list[at]);
+                const int to = choiceStep(at, n, selector(id, buf, at > 0, at < n - 1, rowSel), rowSel);
+                if (to != at || list[at] != value) {
+                    value = list[to];
+                    s_changed = true;
+                }
+            };
+            nitsRow("HDR brightness", "hdr_brightness",
+                    "How bright the game's white is (and so the whole picture). Raise it in a bright room.",
+                    s.hdrBrightness, kWhite, int(std::size(kWhite)));
+            nitsRow("HDR highlights", "hdr_highlights",
+                    "How far the brightest parts of the picture (lights, sparks, the sky) are lifted beyond white, "
+                    "up to your TV's peak. OFF: none, as SDR. Not while this menu is open.",
+                    s.hdrHighlights, kPeak, int(std::size(kPeak)));
         }
     }
 #endif
@@ -2856,7 +2910,8 @@ void ps5LayoutRow() {
     settings::Settings& st = settings::get();
     const bool sel = rowBegin("Controller layout",
                               "The face buttons. Nintendo: the GameCube's A on circle, B on cross, X on triangle, Y on square. "
-                              "Xbox / PC: A cross, B circle, X square, Y triangle. Swap face: A cross, B circle, X triangle, "
+                              "PS5 (MGS1): as Metal Gear Solid on the PlayStation, A (action) circle, B (weapon) square, "
+                              "X (crouch) cross, Y (first person) triangle. Xbox / PC: A cross, B circle, X square, Y triangle. Swap face: A cross, B circle, X triangle, "
                               "Y square. Custom: set button by button below. This menu confirms with A's button and goes back "
                               "with B's.");
     const int cur = pc::presetOf(st.padBind);
@@ -2921,6 +2976,10 @@ void pageControls() {
     heading("BUTTON LAYOUT");
 #ifdef __PROSPERO__
     ps5LayoutRow();
+    if (toggleRow("Light bar shows life", settings::get().lightBarLife,
+                  "The controller's light bar follows Snake's life in play: white when full, redder as he is hurt, "
+                  "pulsing red when it is low. Off: the system's colour."))
+        s_changed = true;
     s_padDevice = true;  // (PS5: the DualSense only)
 #else
     {
@@ -3125,7 +3184,7 @@ void pageControls() {
     }
 #ifdef __PROSPERO__
     heading("DUALSENSE");
-    if (buttonRow("Reset to defaults", "RESET", "Puts back the original buttons (Nintendo layout, L1 / R1 as L / R, R2 as Z) and hotkeys.")) {
+    if (buttonRow("Reset to defaults", "RESET", "Puts back the original buttons (PS5 (MGS1) layout, L1 / R1 as L / R, R2 as Z) and hotkeys.")) {
         ps5::controls::defaults(settings::get().padBind);
         ps5::controls::changed();
         s_changed = true;
@@ -3762,7 +3821,8 @@ void hudFrameEnd(bool world) {
 #if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
     {  // r2vk's display thread (frame generation): the Display rows and whether the menu is open, once per frame
         const settings::Settings& st = settings::get();
-        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open, st.fps};
+        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open,
+                                   st.fps,             st.hdr,         st.hdrBrightness, st.hdrHighlights};
         r2vkSetPresentOptions(&o);
     }
 #endif
