@@ -10,7 +10,7 @@
 // Threads: everything rc_client does runs on the game's thread - the retrace handler (hw.cpp
 // onVi) hands it the server's replies and calls rc_client_do_frame (which reads memory), the menu
 // (gfx/menu.cpp, also the game's thread) logs in and lists. HTTP requests run on worker threads
-// (WinHTTP on Windows, the system's libcurl on Linux, loaded at run time), badges are decoded
+// (WinHTTP on Windows, the system's libcurl on Linux, loaded at run time, libSceHttp on the PS5), badges are decoded
 // there (libpng) and become ImGui textures on the game's thread.
 #include "achievements.h"
 #include "http.h"
@@ -349,6 +349,8 @@ void ensureClient() {
     s_userAgent = std::string("TwinSnakesRecomp/1.0 (Windows) ") + clause;
 #elif defined(__ANDROID__)
     s_userAgent = std::string("TwinSnakesRecomp/1.0 (Android) ") + clause;
+#elif defined(__PROSPERO__)
+    s_userAgent = std::string("TwinSnakesRecomp/1.0 (PS5) ") + clause;
 #else
     s_userAgent = std::string("TwinSnakesRecomp/1.0 (Linux) ") + clause;
 #endif

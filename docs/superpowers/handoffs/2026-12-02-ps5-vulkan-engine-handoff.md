@@ -233,6 +233,19 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
     PPSA99203: if the log shows 0x80550017 / 0x8055001B (inconsistent NP title ID), delete it and re-test;
     0x80550016 = needed.
   - Open: whether the console's UDS dev setting is on "local".
+- RetroAchievements login on the console, in the system browser (owner's pick, 2026-12-03):
+  - `ps5/game/ps5_http.cpp`: `rt::http::fetch` for the PS5 with libSceHttp + libSceSsl (loaded with
+    sceKernelLoadStartModule, functions by sceKernelDlsym; signatures from public knowledge, none from the SDK);
+    http.cpp's libcurl branch is now `#elif !defined(__PROSPERO__)`. So rc_client works on the PS5 (online
+    RetroAchievements, softcore) and `ps5::openBrowser` (sceSystemServiceLaunchWebBrowser) backs menu.cpp `openUrl`.
+  - ACHIEVEMENTS > "Log in in your browser" then serves ra_web_login.cpp's page on 127.0.0.1 and opens it in the
+    PS5 browser; the token lands in settings (ra_user / ra_token).
+  - ps5_trophies.cpp: with no triggers, once a login is there it fetches the set (rc_api game data request, game
+    3535) on a worker thread, writes `trophies_triggers.txt` in the title folder and activates them (a new token
+    tries again). Pure parts tested: `parseMap`, `ps5::http::splitHeader` (host tests 38/38).
+  - Eboot built and uploaded. **Console test pending**: log `[http] libSceHttp: ...` (init), `[http] web browser
+    for ...` (0 = opened), then `[trophy] triggers from RetroAchievements: 123`. Risks: the browser may not open
+    for a homebrew title, or the game may be suspended while the browser is in front (then the page cannot answer).
 
 ## Next
 

@@ -1,6 +1,7 @@
 #pragma once
 // HTTP(S) requests for RetroAchievements and the updater (http.cpp): WinHTTP on Windows, the
-// system's libcurl (loaded when first needed) on Linux, Java's HttpURLConnection on Android.
+// system's libcurl (loaded when first needed) on Linux, Java's HttpURLConnection on Android, libSceHttp on the PS5
+// (ps5/game/ps5_http.cpp).
 // Blocking: call from a worker thread.
 #include <cstdio>
 #include <functional>

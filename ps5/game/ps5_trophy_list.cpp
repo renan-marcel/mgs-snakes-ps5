@@ -40,6 +40,21 @@ std::vector<Entry> parseList(const std::string& text) {
     return out;
 }
 
+std::map<uint32_t, int> parseMap(const std::string& text) {
+    std::map<uint32_t, int> out;
+    for (const std::string& line : lines(text)) {
+        const size_t a = line.find('\t');
+        if (a == std::string::npos) continue;
+        const size_t b = line.find('\t', a + 1);
+        unsigned long ra = 0, trophy = 0;
+        if (!number(line.substr(0, a), ra) ||
+            !number(line.substr(a + 1, b == std::string::npos ? std::string::npos : b - a - 1), trophy))
+            continue;
+        if (ra && trophy) out[uint32_t(ra)] = int(trophy);
+    }
+    return out;
+}
+
 std::set<uint32_t> parseUnlocked(const std::string& text) {
     std::set<uint32_t> out;
     for (const std::string& line : lines(text)) {

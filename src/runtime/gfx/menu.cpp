@@ -64,6 +64,7 @@
 #include "../settings.h"
 #ifdef __PROSPERO__
 #include "../../../ps5/game/ps5_controls.h"
+#include "../../../ps5/game/ps5_http.h"
 #endif
 #if defined(__PROSPERO__) && defined(R2_PS5_BOTH_ENGINES)
 #include <r2vk/dispatch.h>
@@ -1103,8 +1104,12 @@ void pageBrowse(settings::Settings& s);
 // --- updates (update.cpp): a newer release, its download and install, the restart into it ---
 void infoRow(const char* text, const std::string& value, const char* help, ImU32 col);  // (below)
 void openUrl(const std::string& url) {
+#ifdef __PROSPERO__
+    ps5::openBrowser(url);  // (the system web browser; SDL has none on the PS5)
+#else
     if (!SDL_OpenURL(url.c_str())) logf("menu", "cannot open %s: %s", url.c_str(), SDL_GetError());
     else logf("menu", "opened %s", url.c_str());
+#endif
 }
 
 bool s_confirmUpdateRestart = false;

@@ -1,15 +1,20 @@
 // PS5 trophies (ps5_trophies.h): RetroAchievements triggers, offline, unlocking console trophies.
 #include "ps5_trophies.h"
 
+#include <rc_api_runtime.h>
 #include <rc_runtime.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
+#include <vector>
 
+#include "http.h"
 #include "ps5_trophy_list.h"
 #include "runtime.h"
 #include "settings.h"
@@ -24,8 +29,16 @@ namespace {
 
 rc_runtime_t s_runtime;
 std::map<uint32_t, int> s_trophyOf;  // RetroAchievements ID -> trophy ID
-std::string s_unlockedPath;
+std::string s_dir, s_unlockedPath;
 bool s_loaded = false, s_active = false, s_system = false;
+constexpr uint32_t kGameId = 3535;  // RetroAchievements' Metal Gear Solid: The Twin Snakes
+constexpr const char* kFetched = "trophies_triggers.txt";
+std::map<uint32_t, int> s_map;  // trophies.txt: RetroAchievements ID -> trophy ID
+bool s_waiting = false, s_fetching = false;
+std::string s_triedToken;
+std::mutex s_fetchMutex;
+bool s_fetchDone = false;
+std::vector<trophies::Entry> s_fetchedEntries;
 
 std::string readFile(const std::string& path) {
     std::string text;
@@ -60,18 +73,7 @@ void RC_CCONV onEvent(const rc_runtime_event_t* e) {
     rc_runtime_deactivate_achievement(&s_runtime, e->id);
 }
 
-void load() {
-    s_loaded = true;
-    const char* folder = getenv("R2_USER_DIR");
-    const std::string dir = folder && *folder ? folder : "";
-    s_system = trophySystemStart();
-    const auto list = trophies::parseList(readFile(dir + "trophies.txt"));
-    if (list.empty()) {
-        rt::logf("trophy", "no triggers in %strophies.txt (ps5/tools/ra-trophies.py fetch with a login): no trophies; "
-                 "trophy system %s", dir.c_str(), s_system ? "ready" : "not there");
-        return;
-    }
-    s_unlockedPath = dir + "trophies_unlocked.txt";
+void activate(const std::vector<trophies::Entry>& list) {
     const auto done = trophies::parseUnlocked(readFile(s_unlockedPath));
     rc_runtime_init(&s_runtime);
     int active = 0, bad = 0;
@@ -87,6 +89,100 @@ void load() {
              s_system ? "ready" : "not there (ps5/local/ps5_trophy_system.cpp)");
 }
 
+void load() {
+    s_loaded = true;
+    const char* folder = getenv("R2_USER_DIR");
+    s_dir = folder && *folder ? folder : "";
+    s_unlockedPath = s_dir + "trophies_unlocked.txt";
+    s_system = trophySystemStart();
+    const std::string list = readFile(s_dir + "trophies.txt");
+    s_map = trophies::parseMap(list);
+    // the triggers: the ones the console fetched (after a RetroAchievements login), else the build's
+    auto entries = trophies::parseList(readFile(s_dir + kFetched));
+    if (entries.empty()) entries = trophies::parseList(list);
+    if (!entries.empty()) {
+        activate(entries);
+        return;
+    }
+    s_waiting = !s_map.empty();
+    rt::logf("trophy", "%zu trophies, no triggers yet: they are fetched once you are signed in to RetroAchievements "
+             "(ACHIEVEMENTS > Log in in your browser); trophy system %s", s_map.size(), s_system ? "ready" : "not there");
+}
+
+// On a worker thread: the set's triggers from RetroAchievements (rcheevos' own game data request, with the login),
+// kept in the title folder (kFetched) and handed to the game's thread
+void fetchTriggers(std::string user, std::string token) {
+    rc_api_fetch_game_data_request_t params{};
+    params.username = user.c_str();
+    params.api_token = token.c_str();
+    params.game_id = kGameId;
+    rc_api_request_t request{};
+    std::vector<trophies::Entry> entries;
+    std::string why;
+    if (rc_api_init_fetch_game_data_request(&request, &params) == RC_OK) {
+        rt::http::Request req;
+        req.url = request.url;
+        req.post = request.post_data ? request.post_data : "";
+        req.contentType = request.content_type ? request.content_type : "";
+        req.userAgent = "TwinSnakesRecomp/1.0 (PS5)";
+        const rt::http::Response res = rt::http::fetch(req);
+        rc_api_server_response_t server{};
+        server.body = res.body.data();
+        server.body_length = res.body.size();
+        server.http_status_code = res.ok ? res.status : RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
+        rc_api_fetch_game_data_response_t data{};
+        const int rc = rc_api_process_fetch_game_data_server_response(&data, &server);
+        if (rc == RC_OK && data.response.succeeded) {
+            std::string text = "# ra_id\ttrophy_id\tmemaddr (fetched on the console)\n";
+            for (uint32_t i = 0; i < data.num_achievements; i++) {
+                const auto& a = data.achievements[i];
+                const auto it = s_map.find(a.id);
+                if (it == s_map.end() || !a.definition || !*a.definition) continue;
+                entries.push_back({a.id, it->second, a.definition});
+                text += std::to_string(a.id) + "\t" + std::to_string(it->second) + "\t" + a.definition + "\n";
+            }
+            if (FILE* f = fopen((s_dir + kFetched).c_str(), "wb")) {
+                fwrite(text.data(), 1, text.size(), f);
+                fclose(f);
+            }
+        } else {
+            why = !res.ok ? "no answer (network)"
+                          : "HTTP " + std::to_string(res.status) + ", " +
+                                (data.response.error_message ? data.response.error_message : "rc " + std::to_string(rc));
+        }
+        rc_api_destroy_fetch_game_data_response(&data);
+        rc_api_destroy_request(&request);
+    } else {
+        why = "the request could not be made";
+    }
+    rt::logf("trophy", "triggers from RetroAchievements: %zu%s%s", entries.size(), why.empty() ? "" : ": ", why.c_str());
+    std::lock_guard lk(s_fetchMutex);
+    s_fetchedEntries = std::move(entries);
+    s_fetchDone = true;
+}
+
+// The game's thread, while there are no triggers: fetch them once a login is there (a new login tries again)
+void waitForTriggers() {
+    {
+        std::lock_guard lk(s_fetchMutex);
+        if (s_fetchDone) {
+            s_fetchDone = false;
+            s_fetching = false;
+            if (!s_fetchedEntries.empty()) {
+                s_waiting = false;
+                activate(s_fetchedEntries);
+            }
+            s_fetchedEntries.clear();
+            return;
+        }
+    }
+    const rt::settings::Settings& s = rt::settings::get();
+    if (s_fetching || s.raUser.empty() || s.raToken.empty() || s.raToken == s_triedToken) return;
+    s_triedToken = s.raToken;
+    s_fetching = true;
+    std::thread(fetchTriggers, s.raUser, s.raToken).detach();
+}
+
 // The cheats of the options menu (hle_game.cpp cheatsTick's list): no trophies while one is on
 bool cheatsOn() {
     const rt::settings::Settings& s = rt::settings::get();
@@ -99,6 +195,7 @@ bool cheatsOn() {
 
 void trophiesFrame() {
     if (!s_loaded) load();
+    if (s_waiting) waitForTriggers();
     if (!s_active) return;
     static bool cheating = false;
     const bool now = cheatsOn();

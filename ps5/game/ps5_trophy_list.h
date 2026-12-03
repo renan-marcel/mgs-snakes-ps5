@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -20,5 +21,7 @@ struct Entry {
 // The usable lines: an ID, a trophy above 0 (0 is the platinum, which the system unlocks), a trigger
 std::vector<Entry> parseList(const std::string& text);
 std::set<uint32_t> parseUnlocked(const std::string& text);
+// RetroAchievements ID -> trophy ID of every line with both (with or without a trigger)
+std::map<uint32_t, int> parseMap(const std::string& text);
 
 }  // namespace ps5::trophies
