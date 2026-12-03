@@ -149,6 +149,19 @@ if [[ $(basename -- "$(dirname -- "$sce_sys")") == game && -f $trophies/trophy2/
     # the NP title file, when there (a credential: kept local, never in the repository)
     [[ -f $trophies/nptitle.dat ]] && cp "$trophies/nptitle.dat" "$app/sce_sys/nptitle.dat"
     [[ -f $trophies/../trophies.txt ]] && cp "$trophies/../trophies.txt" "$app/trophies.txt"  # (the triggers)
+    # the title ID the console sees, when ps5/trophies/title_id.txt names one (an NP title file is only accepted by a
+    # title with its own ID); the folder stays $title_id (the game's data folder is fixed in ps5_startup.cpp)
+    if [[ -f $trophies/../title_id.txt ]]; then
+        python3 - "$app/sce_sys/param.json" "$trophies/../title_id.txt" <<'EOF'
+import json, sys
+path, new = sys.argv[1], open(sys.argv[2], encoding="utf-8").read().strip()
+param = json.load(open(path, encoding="utf-8"))
+param["contentId"] = param["contentId"].replace(param["titleId"], new)
+param["titleId"] = new
+json.dump(param, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+EOF
+        echo "link.sh: title ID $(cat "$trophies/../title_id.txt") (ps5/trophies/title_id.txt)"
+    fi
     echo "link.sh: trophies from $trophies"
 fi
 (cd "$vulkan/runtime" && sha256sum --check --strict --quiet libc.prx.sha256)

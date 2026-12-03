@@ -279,6 +279,11 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 - pic0/pic1 regenerated from the owner's new ps5/menu/pic0.png (1672x941 -> 3840x2160 BC7, PSNR 48.8 dB) and uploaded.
 - Full title folder (fresh build) copied to `C:\Users\Renan\Desktop\Metal Gear\PPSA99203` (eboot, sce_module, sce_sys
   with art + local trophy set + the sample nptitle.dat, trophies.txt); no discs, textures or saves (the owner's).
+- Owner: title ID NPXS45254 to match the sample's nptitle.dat. Local only: git-ignored `ps5/trophies/title_id.txt`;
+  link.sh rewrites the laid-out param.json's titleId and contentId (UP9000-NPXS45254_00-TWINSNAKESRECOMP), and
+  ra-trophies.py build makes the trophy set with it (localConfigurationId NPXS45254_00-...). The data folder stays
+  /data/homebrew/PPSA99203 (ps5_startup.cpp kTitleId). Uploaded (param, trophy set, eboot) and copied to the Metal
+  Gear folder. The console must register the title again (a new title ID). Console test pending: CreateContext.
 
 ## PS5 controller layout and DualSense prompts (2026-12-03)
 
