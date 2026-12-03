@@ -146,6 +146,17 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 - PR #4 (https://github.com/renan-marcel/mgs-snakes-ps5/pull/4) merged into main by the owner's call (merge commit
   e9ee59a). r2_env.txt on the console back to a comment only.
 
+## HD texture pack on the console (no code change)
+
+- The owner's pack (Dolphin format, `mods/GGS`, 6991 DDS, all BC7, up to 4096², 2.84 GiB; kept out of git through
+  `.git/info/exclude`, never committed) uploaded to `/data/homebrew/PPSA99203/textures/GGS`: the runtime's
+  automatic root on the PS5 (`mods::texturesDir()` = title folder + `textures/`), so `textures_folder` stays unset;
+  `custom_textures=1`, `prefetch_textures=0` (prefetch would claim half the RAM). BC7: r2vk maps it and enables
+  textureCompressionBC; Aurora's replacement cache is LRU-capped at 4 GB. Uploaded with a resumable one-connection
+  FTP script (scratchpad `upload_tree.py`, 492 s, 5.9 MiB/s, sizes checked).
+- To check on the console: the log line `texture pack .../textures/GGS: 6991 textures`, memory over a long session
+  (perf lines; frame generation turns itself off when memory is low), loading hitches.
+
 ## Next
 
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.
