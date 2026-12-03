@@ -1,0 +1,153 @@
+"""PS5 (a console in development mode): the game's RetroAchievements set as a local-mode trophy set.
+
+    python ps5/tools/ra-trophies.py fetch       # the set and its badges from RetroAchievements
+    python ps5/tools/ra-trophies.py build       # the trophy set (np-universal-data-system-local-tool)
+
+Everything stays in ps5/trophies/ (git-ignored: RetroAchievements' texts and badges, and what the console SDK makes,
+never go in the repository):
+    ra_key.txt              your RetroAchievements Web API key (retroachievements.org > Settings > Keys)
+    achievements.json       the set as the API returns it (titles, descriptions, points, badges, the triggers)
+    badges/<badge>.png      the badges as RetroAchievements has them (64x64): the ones to upscale
+    upscaled/<badge>.png    your upscaled badges, same names (optional; any size, made square 512x512)
+    icon.png                the trophy set's icon (optional; else ps5/menu/icon0, else the game's RA icon)
+    input_files/            the tool's input (trophies_definition.json, events_definition.json, images/)
+    sce_sys/                the tool's output (the local-mode .ucp files), for the title's sce_sys
+    trophy_map.json         RetroAchievements ID -> trophy ID (for the game's unlock side)
+
+Grades from RetroAchievements points: 50 and up gold, 10 and up silver, else bronze; trophy 0000 is a platinum for
+all of them. The SDK tool: PS5_SDK (default C:\\Users\\Renan\\Desktop\\PS5_SDK_11.000)\\host_tools\\bin.
+"""
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+from PIL import Image
+
+GAME = 3535
+root = Path(__file__).resolve().parents[2]
+work = root / "ps5" / "trophies"
+sdk = Path(os.environ.get("PS5_SDK", r"C:\Users\Renan\Desktop\PS5_SDK_11.000"))
+agent = {"User-Agent": "mgs-snakes-tools/1.0"}
+
+
+def fail(message):
+    sys.exit(f"ra-trophies: {message}")
+
+
+def get(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers=agent), timeout=60) as r:
+        return r.read()
+
+
+def achievements():
+    data = json.loads((work / "achievements.json").read_text(encoding="utf-8"))
+    items = sorted(data["Achievements"].values(), key=lambda a: (int(a.get("DisplayOrder") or 0), int(a["ID"])))
+    return data, items
+
+
+def fetch():
+    key_file = work / "ra_key.txt"
+    key = os.environ.get("RA_API_KEY") or (key_file.read_text().strip() if key_file.is_file() else "")
+    if not key:
+        fail(f"no Web API key: put it in {key_file} (or RA_API_KEY)")
+    raw = get(f"https://retroachievements.org/API/API_GetGameExtended.php?i={GAME}&f=3&y={key}")
+    data = json.loads(raw)
+    if not data.get("Achievements"):
+        fail("the API returned no achievements (key, or the game ID)")
+    (work / "achievements.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    badges = work / "badges"
+    badges.mkdir(exist_ok=True)
+    _, items = achievements()
+    for a in items:
+        out = badges / f"{a['BadgeName']}.png"
+        if not out.is_file():
+            out.write_bytes(get(f"https://media.retroachievements.org/Badge/{a['BadgeName']}.png"))
+    if data.get("ImageIcon"):
+        (work / "ra_icon.png").write_bytes(get("https://media.retroachievements.org" + data["ImageIcon"]))
+    points = sum(int(a["Points"]) for a in items)
+    print(f"{data.get('Title')}: {len(items)} achievements, {points} points; badges in {badges}")
+
+
+def square512(path):
+    image = Image.open(path).convert("RGBA")
+    side = max(image.size)
+    canvas = Image.new("RGBA", (side, side), (0, 0, 0, 255))
+    canvas.alpha_composite(image, ((side - image.width) // 2, (side - image.height) // 2))
+    return canvas.resize((512, 512), Image.LANCZOS)
+
+
+def grade(points):
+    return "gold" if points >= 50 else "silver" if points >= 10 else "bronze"
+
+
+def build():
+    data, items = achievements()
+    if len(items) > 9998:
+        fail("too many achievements for trophy IDs")
+    inputs = work / "input_files"
+    images = inputs / "images"
+    images.mkdir(parents=True, exist_ok=True)
+    upscaled = 0
+    for i, a in enumerate(items, start=1):
+        mine = work / "upscaled" / f"{a['BadgeName']}.png"
+        upscaled += mine.is_file()
+        square512(mine if mine.is_file() else work / "badges" / f"{a['BadgeName']}.png").save(images / f"trop{i:04d}.png")
+    icon = next(p for p in (work / "icon.png", root / "ps5" / "menu" / "icon0.png", work / "ra_icon.png") if p.is_file())
+    square512(icon).save(images / "icon0.png")
+    square512(icon).save(images / "trop0000.png")
+    title = data.get("Title") or "Metal Gear Solid: The Twin Snakes"
+
+    objects = [{
+        "objectId": "_trophySet", "objectType": "trophySet",
+        "metadata": {"trophySetVersion": "1.0", "trophySchemaVersion": "0.90", "defaultLanguage": "en-US",
+                     "name": {"en-US": title},
+                     "images": [{"en-US": {"type": "512x512", "url": "images\\icon0.png"}}], "platform": ["PS5"]},
+        "links": {"trophyGroups": [{"position": 1, "objectId": "_baseGameGroup"}]},
+    }, {
+        "objectId": "_baseGameGroup", "objectType": "trophyGroup",
+        "metadata": {"trophyGroupId": "0000", "sortKey": "0001", "name": {}, "isBaseGameGroup": True},
+        "links": {"trophySet": {"objectId": "_trophySet"},
+                  "trophies": [{"position": 1, "objectId": "platinum"}] +
+                              [{"position": i + 1, "objectId": f"ra{a['ID']}"} for i, a in enumerate(items, start=1)]},
+    }]
+
+    def trophy(object_id, number, grade_name, name, description, extra=None):
+        metadata = {"trophyId": f"{number:04d}", "sortKey": f"{number + 1:04d}", "hidden": False, "grade": grade_name,
+                    "images": [{"type": "512x512", "url": f"images\\trop{number:04d}.png"}], "hasReward": False,
+                    "name": {"en-US": name}, "description": {"en-US": description}, "reward": {"name": {}}}
+        metadata.update(extra or {})
+        return {"objectId": object_id, "objectType": "trophy", "metadata": metadata,
+                "links": {"parentTrophyGroup": {"objectId": "_baseGameGroup"}}}
+
+    objects.append(trophy("platinum", 0, "platinum", title, "Every other trophy unlocked."))
+    mapping = {}
+    for i, a in enumerate(items, start=1):
+        objects.append(trophy(f"ra{a['ID']}", i, grade(int(a["Points"])), a["Title"].strip()[:64],
+                              (a["Description"] or "").strip()[:256], {"platinumTrophyObjectId": "platinum"}))
+        mapping[str(a["ID"])] = i
+    (inputs / "trophies_definition.json").write_text(json.dumps({"objects": objects}, indent=1, ensure_ascii=False),
+                                                     encoding="utf-8")
+    (inputs / "events_definition.json").write_text(json.dumps({"events": []}, indent=4), encoding="utf-8")
+    (work / "trophy_map.json").write_text(json.dumps(mapping, indent=1), encoding="utf-8")
+
+    tool = sdk / "host_tools" / "bin" / "np-universal-data-system-local-tool.exe"
+    if not tool.is_file():
+        fail(f"no {tool} (PS5_SDK)")
+    out = work / "sce_sys"
+    out.mkdir(exist_ok=True)
+    # the tool reads the title's param.json in its output folder: the game's
+    (out / "param.json").write_bytes((root / "ps5" / "game" / "sce_sys" / "param.json").read_bytes())
+    subprocess.run([str(tool), "generate", str(inputs), "-o", str(out)], check=True)
+    made = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
+    print(f"{len(items)} trophies + platinum ({upscaled} upscaled badges, {len(items) - upscaled} from the 64x64 ones)")
+    print(f"{out}: {', '.join(made)}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ("fetch", "build"):
+        fail("usage: ra-trophies.py fetch | build")
+    work.mkdir(parents=True, exist_ok=True)
+    fetch() if sys.argv[1] == "fetch" else build()

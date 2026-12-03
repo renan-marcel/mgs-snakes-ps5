@@ -23,3 +23,5 @@ res/icon.ico
 CLAUDE.md
 # The PS5 title's own art, music and name (ps5/tools/title-assets.py): the owner's files, never in the repo
 ps5/menu/
+# The PS5 trophy set from RetroAchievements (ps5/tools/ra-trophies.py): their data and the console SDK output
+ps5/trophies/

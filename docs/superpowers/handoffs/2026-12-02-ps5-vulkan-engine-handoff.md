@@ -190,6 +190,23 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 - The laid-out sce_sys (param.json with the new name, icon0, pic0, pic1) was uploaded to
   /data/homebrew/PPSA99203/sce_sys/ without a new eboot; the owner checks the tile and backgrounds.
 
+## Trophies from RetroAchievements (local mode; in progress)
+
+- Owner: the console is in development mode; make the trophy files from RetroAchievements game 3535 and extract the
+  badges for an agent to upscale; later the game's RA triggers unlock them.
+- SDK (owner's, C:\Users\Renan\Desktop\PS5_SDK_11.000, "SIE CONFIDENTIAL": nothing copied into the repo):
+  `host_tools/bin/np-universal-data-system-local-tool.exe generate INPUT -o SCE_SYS` (its local-mode sample:
+  target/samples/sample_code/playstation_network/api_np_trophy2_local_mode). Needs param.json in SCE_SYS. Makes
+  `trophy2/trophy00_local.ucp`, `trophy2/npbind_local.json` (npCommunicationId XXXX00000_00), `uds/uds00_local.ucp`,
+  `uds/npbind_local.json`, `uds_local.json`. Local mode = the console's UDS development mode set to local.
+- `ps5/tools/ra-trophies.py` (`fetch`: RA Web API GetGameExtended + badges; `build`: 512² images, platinum 0000 +
+  one trophy per achievement, grade by points >=50 gold, >=10 silver, else bronze, trophy_map.json RA ID -> trophy
+  ID, runs the tool). Work folder `ps5/trophies/` git-ignored. Dry run with a fake 2-achievement set: 0 errors.
+- Blocked on: the owner's RA Web API key (`ps5/trophies/ra_key.txt`); the site's pages answer 403 to scripts.
+- Next: fetch -> badges to the owner's upscale agent -> `upscaled/` -> build -> copy sce_sys/trophy2, uds, uds_local.json
+  to the title; then the unlock side (rcheevos triggers offline from achievements.json's MemAddr -> NpUniversalDataSystem
+  / NpTrophy2 unlock; open: the system libs' declarations without the SDK's headers in the repo, nptitle.dat).
+
 ## Next
 
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.
