@@ -4,7 +4,9 @@
 #   ps5/tools/link.sh WORK_DIR SCE_SYS_DIR DIST_DIR INPUT...
 #
 #   WORK_DIR     intermediate files (link/, eboot.elf.new)
-#   SCE_SYS_DIR  the title's param.json (+ icon0.png, pic0.dds, pic1.dds when present)
+#   SCE_SYS_DIR  the title's param.json (+ icon0.png, pic0.dds, pic1.dds, snd0.at9 when present). For the game
+#                (ps5/game/sce_sys), ps5/menu/sce_sys is laid over it when there: the owner's own art, music and
+#                name (title.txt), made by ps5/tools/title-assets.py and kept out of the repository
 #   DIST_DIR     where the title folder goes: DIST_DIR/<titleId>/ (eboot.bin, sce_sys/, sce_module/)
 #   INPUT...     objects and static archives (Dawn's libwebgpu_dawn.a, ...)
 #
@@ -99,9 +101,28 @@ mkdir -p "$app/sce_sys" "$app/sce_module"
 "$tool" self --sign --in "$work/eboot.elf.new" --out "$app/eboot.bin" --magic 0x1D3D154F
 "$tool" self --inspect --file "$app/eboot.bin" > /dev/null
 cp "$param" "$app/sce_sys/param.json"
-for asset in icon0.png pic0.dds pic1.dds; do
+rm -f "$app/sce_sys/snd0.at9"
+for asset in icon0.png pic0.dds pic1.dds snd0.at9; do
     [[ -f $sce_sys/$asset ]] && cp "$sce_sys/$asset" "$app/sce_sys/$asset"
 done
+overlay=$(cd -- "$sce_sys/../.." && pwd)/menu/sce_sys
+if [[ $(basename -- "$(dirname -- "$sce_sys")") == game && -d $overlay ]]; then
+    for asset in icon0.png pic0.dds pic1.dds snd0.at9; do
+        [[ -f $overlay/$asset ]] && cp "$overlay/$asset" "$app/sce_sys/$asset"
+    done
+    if [[ -f $overlay/title.txt ]]; then
+        python3 - "$app/sce_sys/param.json" "$overlay/title.txt" <<'EOF'
+import json, sys
+path, title = sys.argv[1], open(sys.argv[2], encoding="utf-8").read().strip()
+param = json.load(open(path, encoding="utf-8"))
+for language, values in param["localizedParameters"].items():
+    if isinstance(values, dict) and "titleName" in values:
+        values["titleName"] = title
+json.dump(param, open(path, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+EOF
+    fi
+    echo "link.sh: title art from $overlay ($(cd "$overlay" && echo *))"
+fi
 (cd "$vulkan/runtime" && sha256sum --check --strict --quiet libc.prx.sha256)
 cp "$vulkan/runtime/libc.prx" "$app/sce_module/libc.prx"
 echo "link.sh: $app ($(( $(stat -c %s "$app/eboot.bin") >> 20 )) MB eboot.bin)"

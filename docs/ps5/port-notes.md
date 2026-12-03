@@ -131,6 +131,36 @@ MSYS_NO_PATHCONV=1 python ps5/tools/upload.py //wsl.localhost/Debian/home/renan/
 - The console's ftpsrv stores a signed eboot (SELF, `4f 15 3d 1d`) unwrapped as an ELF: a 181,718,141-byte upload
   reads back as 182,828,160 bytes starting `7f 45 4c 46`. `upload.py` accepts that and says so.
 
+### The title's own art, music and name (2026-12-02)
+
+The repository's `ps5/game/sce_sys` holds a neutral icon and name. Your own launcher art goes in `ps5/menu/`, which
+is git-ignored: game art, music and names are never committed. The files it takes:
+- `icon0.png` or `.jpg`: square, for the tile;
+- `pic0`: 16:9, the background while the game is selected;
+- `pic1`, optional: the background while it launches (`pic0` is used otherwise);
+- `snd0.at9`, optional: the selection music, ready ATRAC9;
+- `title.txt`: the name the console shows.
+
+```sh
+python ps5/tools/title-assets.py     # Windows, Pillow + LLVM clang++: -> ps5/menu/sce_sys/
+```
+
+- The script makes:
+  - a 512x512 `icon0.png`;
+  - `pic0.dds` and `pic1.dds` as 3840x2160 BC7 DX10 DDS, with one level and straight alpha. The header is the same,
+    byte for byte, as a `pic0.dds` already accepted on the console. The encoder is our own, `ps5/tools/bc7enc.cpp`
+    (BC7 mode 6), and it prints the PSNR.
+- `link.sh` lays `ps5/menu/sce_sys` over the game's `sce_sys` when it makes the title folder:
+  - it copies icon0, pic0, pic1 and snd0;
+  - it writes `title.txt` into every `titleName` in `param.json`.
+  - The probes keep their own `sce_sys`.
+- Music: the console takes only ATRAC9, as RIFF/WAVE at 48 kHz, mono or stereo, at most 2 MiB.
+  - No ATRAC9 encoder is in the repository or the toolchain, and FFmpeg cannot encode it. With no `snd0.at9`, the
+    title has no music.
+  - With an encoder you may legally use, put the excerpt in `ps5/menu/snd0.wav` (48 kHz stereo 16-bit) and run
+    `title-assets.py --at9-tool PATH`.
+- The Shell caches the tile: after a change, refresh the title the way your loader does it.
+
 ## M4 on the console: running and memory (2026-12-01, 90 s at the title screen, no picture)
 
 - Alive throughout: 608-611 retraces every heartbeat (about 10.15 s apart): 60 Hz; game thread 5-6% busy at the

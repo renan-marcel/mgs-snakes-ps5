@@ -174,6 +174,22 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
 - To do on the console (next eboot): colour at full life, after hits, the low-life pulse, the system colour back in
   menus/cutscenes and with the setting off.
 
+## Title art, music and name (same branch, after the light bar)
+
+- Owner: use `ps5/menu`'s icon, picture and soundtrack for the game's sce_sys, named "Metal Gear Solid: The Twin
+  Snakes". The art, the music and the name are the game's, so they stay local: `ps5/menu/` is git-ignored
+  (`.gitignore`), and the name is in `ps5/menu/title.txt`, not in the public `param.json`.
+- `ps5/tools/title-assets.py` (Pillow, LLVM clang++ for our own BC7 mode-6 encoder `ps5/tools/bc7enc.cpp`) writes
+  `ps5/menu/sce_sys/`: icon0.png 512², pic0/pic1.dds 3840x2160 BC7 (PSNR 53.1 dB; header byte-identical to
+  PS5_Longshot_Plus's console-validated pic0.dds), snd0.at9 if a ready one is there, title.txt. `link.sh` lays it
+  over the game's sce_sys only (probes untouched) and sets every titleName; checked by running that step alone.
+  The template's bc7enc_rdo (download + build) was refused by the permission check; the template is GPL-3.0, so
+  nothing was copied from it.
+- Music not done: the console takes only ATRAC9 and no encoder is available (none here, FFmpeg cannot encode it);
+  the MP3 in ps5/menu is unused until a snd0.at9 exists. `icon1.png` and the JPG (same picture as pic0) unused.
+- The laid-out sce_sys (param.json with the new name, icon0, pic0, pic1) was uploaded to
+  /data/homebrew/PPSA99203/sce_sys/ without a new eboot; the owner checks the tile and backgrounds.
+
 ## Next
 
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.
