@@ -1,9 +1,10 @@
 // PS5: rt::http::fetch (src/runtime/http.h) through the console's own HTTP library (libSceHttp, with libSceSsl for
 // HTTPS and the system's certificates), and the system web browser for a page (ps5_http.h). The libraries are
-// loaded when first needed and their functions looked up (sceKernelLoadStartModule + sceKernelDlsym): a console
+// loaded when first needed and their functions looked up (ps5_modules.h + sceKernelDlsym): a console
 // where one does not load keeps running, with no internet requests (RetroAchievements), and says why in the log.
 #include "ps5_http.h"
 #include "ps5_http_util.h"
+#include "ps5_modules.h"
 
 #include <cstdint>
 #include <cstring>
@@ -13,7 +14,6 @@
 #include "http.h"
 
 extern "C" {
-int sceKernelLoadStartModule(const char* path, size_t argc, const void* argv, uint32_t flags, void* opt, int* res);
 int sceKernelDlsym(int handle, const char* symbol, void** address);
 int sceSystemServiceLaunchWebBrowser(const char* uri, void* param);
 }
@@ -47,13 +47,7 @@ struct Lib {
     bool ok = false;
 };
 
-int load(const char* name) {
-    const std::string path = std::string("/system/common/lib/") + name;
-    int result = 0;
-    const int h = sceKernelLoadStartModule(path.c_str(), 0, nullptr, 0, nullptr, &result);
-    if (h < 0) rt::logf("http", "%s not loaded (0x%08x)", name, unsigned(h));
-    return h;
-}
+int load(const char* name) { return ps5::loadSystemModule(name); }
 
 template <class F>
 bool find(int module, const char* name, F& fn) {

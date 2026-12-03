@@ -95,6 +95,12 @@ void load() {
     s_dir = folder && *folder ? folder : "";
     s_unlockedPath = s_dir + "trophies_unlocked.txt";
     s_system = trophySystemStart();
+    // R2_TROPHY_TEST=<trophy ID> (r2_env.txt): that trophy unlocked once, at the start, to try the trophy system
+    if (const char* test = getenv("R2_TROPHY_TEST"); test && atoi(test) > 0) {
+        rt::logf("trophy", "test: trophy %d unlocked at the start (R2_TROPHY_TEST)%s", atoi(test),
+                 s_system ? "" : ", but there is no trophy system");
+        if (s_system) trophySystemUnlock(atoi(test));
+    }
     const std::string list = readFile(s_dir + "trophies.txt");
     s_map = trophies::parseMap(list);
     // the triggers: the ones the console fetched (after a RetroAchievements login), else the build's

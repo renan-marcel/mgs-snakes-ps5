@@ -246,6 +246,12 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   - Eboot built and uploaded. **Console test pending**: log `[http] libSceHttp: ...` (init), `[http] web browser
     for ...` (0 = opened), then `[trophy] triggers from RetroAchievements: 123`. Risks: the browser may not open
     for a homebrew title, or the game may be suspended while the browser is in front (then the page cannot answer).
+- Console log 2026-12-02 23:46 (still the eboot before the browser login, so no login): `libSceNpUniversalDataSystem
+  not loaded (0x80020002)`: a title is sandboxed, system libraries are at `/<sceKernelGetFsSandboxRandomWord()>/common/
+  lib/`, not /system/common/lib. Fix: `ps5/game/ps5_modules.{h,cpp}` `ps5::loadSystemModule(name)` (sandbox path,
+  then /system/common/lib), used by ps5_http.cpp and the local trophy file.
+- Test trophy: `R2_TROPHY_TEST=<id>` in the console's r2_env.txt unlocks that trophy once at the start (not written to
+  trophies_unlocked.txt). Set to 1 on the console now: **remove the line after the test**. Eboot rebuilt + uploaded.
 
 ## Next
 
