@@ -99,6 +99,7 @@ void set(const std::string& key, const std::string& value) {
         s.frameGeneration = value == "off" ? 0 : value == "2x" ? 2 : value == "3x" ? 3 : value == "4x" ? 4 : 1;
     else if (key == "frame_pacing") s.framePacing = value != "off";
     else if (key == "sharpness") s.sharpness = std::clamp((std::clamp(n, 0, 100) + 5) / 10 * 10, 0, 100);
+    else if (key == "hdr") s.hdr = parseBool(value);
     else if (key == "light_bar_life") s.lightBarLife = parseBool(value);
     else if (key.rfind("pad_", 0) == 0 && padBindIndex(key.c_str() + 4) >= 0)
         s.padBind[padBindIndex(key.c_str() + 4)] = n >= -1 && n <= 16 ? n : -1;
@@ -353,6 +354,8 @@ void save() {
         fprintf(f, "frame_pacing=%s\n", s.framePacing ? "on" : "off");
         fprintf(f, "# PS5, r2vk: sharpening of the shown picture, 0-100 in 10s\n");
         fprintf(f, "sharpness=%d\n", s.sharpness);
+        fprintf(f, "# PS5, r2vk: HDR10 output where the display offers it: 1 on, 0 off\n");
+        fprintf(f, "hdr=%d\n", s.hdr ? 1 : 0);
     }
     fprintf(f, "# PS5: the DualSense light bar shows Snake's life in play (white full, red low): 1 on, 0 off\n");
     fprintf(f, "light_bar_life=%d\n", s.lightBarLife ? 1 : 0);

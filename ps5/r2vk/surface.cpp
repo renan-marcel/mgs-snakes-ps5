@@ -7,6 +7,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "core.h"
 #include "display.h"
@@ -272,6 +274,24 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, const WGPUSurfaceDe
     }
     std::sort(rates.begin(), rates.end());
     setDisplayRates(rates);
+    {  // The surface's formats (Display > HDR: HDR10 only where the display offers it), once in the log
+        uint32_t count = 0;
+        vk::GetPhysicalDeviceSurfaceFormatsKHR(instance->physical, surface->surface, &count, nullptr);
+        std::vector<VkSurfaceFormatKHR> vf(count);
+        vk::GetPhysicalDeviceSurfaceFormatsKHR(instance->physical, surface->surface, &count, vf.data());
+        vf.resize(count);
+        std::vector<int> formats, spaces;
+        std::string list;
+        for (const VkSurfaceFormatKHR& f : vf) {
+            formats.push_back(int(f.format));
+            spaces.push_back(int(f.colorSpace));
+            list += (list.empty() ? "" : ", ") + std::to_string(int(f.format)) + "/" + std::to_string(int(f.colorSpace));
+        }
+        const bool hdr10 = hdr10Offered(formats.data(), spaces.data(), int(formats.size()));
+        setHdrOffered(hdr10);
+        log("surface: formats (VkFormat/VkColorSpaceKHR) %s: %s", list.empty() ? "none" : list.c_str(),
+            hdr10 ? "HDR10 offered" : "no HDR10 (sRGB only)");
+    }
     log("surface: display plane %ux%u at %u mHz (%zu modes)", surface->width, surface->height, chosen.refreshRate,
         modes.size());
     return surface;

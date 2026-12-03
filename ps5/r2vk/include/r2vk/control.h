@@ -18,9 +18,13 @@ typedef struct R2vkPresentOptions {
     bool paused;          // the port's menu is open: the game frame alone (made frames would smear its text)
     int outputHz;         // the display's rate with frame generation on (0 or 60: 60; else a rate r2vkDisplayRates
                           // gives); frame generation off: 60 (the game's own rate stays 60 either way)
+    bool hdr;             // HDR10 output wanted (Display > HDR); acted on only where r2vkHdrAvailable()
 } R2vkPresentOptions;
 
 void r2vkSetPresentOptions(const R2vkPresentOptions* options);
+// Whether the HDR row can act: the display offers an HDR10 surface format (logged when the surface is made) and
+// r2vk has its HDR10 output. False until both: the console's display driver offers sRGB only today.
+bool r2vkHdrAvailable(void);
 // The display thread's last 5 s report ("display: ..."), for the port's log; false if none yet
 bool r2vkPresentReport(char* out, unsigned long size);
 // The display's rates at the surface's size, whole Hz, lowest first (up to `max`); how many there are (0: no surface)
@@ -34,5 +38,9 @@ R2vkPresentOptions sanitize(R2vkPresentOptions in);  // modes out of range: Auto
 R2vkPresentOptions presentOptions();                // the last options set (sanitized)
 // The display rate to use, Hz: outputHz when frame generation is on and the display has it, else 60
 int wantedHz(const R2vkPresentOptions& options, const int* rates, int count);
+// Whether surface formats (VkFormat, VkColorSpaceKHR values; count of them) hold HDR10: the ST 2084 (PQ) colour
+// space with 10 bits or more (A2B10G10R10, A2R10G10B10, R16G16B16A16_SFLOAT)
+bool hdr10Offered(const int* formats, const int* colorSpaces, int count);
+void setHdrOffered(bool offered);  // (surface.cpp, when the surface is made)
 }  // namespace r2vk
 #endif

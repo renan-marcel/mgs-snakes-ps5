@@ -11,11 +11,36 @@ namespace r2vk {
 namespace {
 
 std::mutex g_mutex;
-R2vkPresentOptions g_options{1, true, 0, false, 0};
+R2vkPresentOptions g_options{1, true, 0, false, 0, false};
 std::string g_report;
 std::vector<int> g_rates;
+bool g_hdrOffered = false;
+
+// r2vk's HDR10 output (an HDR swapchain and the pass that turns the game's sRGB picture into BT.2020 PQ): not
+// written yet, so the HDR row stays NOT AVAILABLE even where the display offers HDR10
+constexpr bool kHdrOutput = false;
+
+// Vulkan's values (vulkan_core.h), so this file stays free of Vulkan
+constexpr int kFormatA2R10G10B10 = 58, kFormatA2B10G10R10 = 64, kFormatRgba16Float = 97;
+constexpr int kColorSpaceHdr10St2084 = 1000104008;
 
 }  // namespace
+
+bool hdr10Offered(const int* formats, const int* colorSpaces, int count) {
+    for (int i = 0; formats && colorSpaces && i < count; i++) {
+        const int f = formats[i];
+        if (colorSpaces[i] == kColorSpaceHdr10St2084 &&
+            (f == kFormatA2R10G10B10 || f == kFormatA2B10G10R10 || f == kFormatRgba16Float)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void setHdrOffered(bool offered) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_hdrOffered = offered;
+}
 
 R2vkPresentOptions sanitize(R2vkPresentOptions in) {
     R2vkPresentOptions out = in;
@@ -55,6 +80,11 @@ extern "C" void r2vkSetPresentOptions(const R2vkPresentOptions* options) {
     const R2vkPresentOptions clean = r2vk::sanitize(*options);
     std::lock_guard<std::mutex> lock(r2vk::g_mutex);
     r2vk::g_options = clean;
+}
+
+extern "C" bool r2vkHdrAvailable(void) {
+    std::lock_guard<std::mutex> lock(r2vk::g_mutex);
+    return r2vk::g_hdrOffered && r2vk::kHdrOutput;
 }
 
 extern "C" int r2vkDisplayRates(int* hz, int max) {

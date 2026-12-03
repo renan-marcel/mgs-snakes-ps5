@@ -325,6 +325,26 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   the menu's Reset text, port-notes table). The console had XBOX / PC saved: its settings.ini pad_a/b/x/y set to
   1/2/0/3 (a copy of the old file kept in the session scratchpad).
 
+## HDR (2026-12-03, started)
+
+- Owner asked for HDR and dynamic shadows; HDR first. Finding: the console's display driver (PS5_Vulkan,
+  `driver/ps5vk_wsi.c`, the owner's repo) is SDR only: surface formats B8G8R8A8_UNORM / SRGB_NONLINEAR only (:382),
+  other colour spaces refused (:794), VideoOut buffers registered with the SDR pixel format (:633). The PS5 does HDR
+  through a 10-bit BT.2100 PQ (or FP16) VideoOut pixel format; the value is in the official SDK only, so it may not
+  go into a public repository (proposal: a local, git-ignored value). Not decided yet by the owner.
+- Done (owner: "Adicione no menu de configuration Display a opcao de ativar e desativar"): Display > SCREEN > "HDR"
+  (r2vk only), settings.ini `hdr` (PS5, default 0). Shows "ON (NOT AVAILABLE)" until `r2vkHdrAvailable()`: the
+  display offers HDR10 (`hdr10Offered`, from the surface's formats) AND r2vk's HDR10 output exists (`kHdrOutput`
+  false in control.cpp: the PQ pass and the HDR swapchain are not written). The instance enables
+  VK_EXT_swapchain_colorspace when offered; the log shows `instance: VK_EXT_swapchain_colorspace on|not offered` and
+  `surface: formats (VkFormat/VkColorSpaceKHR) ...: HDR10 offered | no HDR10 (sRGB only)`. Host tests added
+  (present_options_hdr10_offered, present_options_hdr_kept_but_unavailable): run after the console test.
+- Eboot uploaded to /data/homebrew/PPSA99203 and copied to the Metal Gear package. Console test pending: the row,
+  saving it, and the two log lines.
+- Next for real HDR: PS5_Vulkan WSI (HDR10 format + colour space when VideoOut is in HDR, buffers in the PQ format),
+  rebuild RADV; r2vk HDR swapchain + sRGB -> BT.2020 PQ pass with inverse tone mapping in the display thread; menu
+  rows for peak nits and UI brightness. Then SSAO as the "dynamic shadows".
+
 ## Next
 
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.

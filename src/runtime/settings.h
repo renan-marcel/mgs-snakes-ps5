@@ -115,6 +115,9 @@ struct Settings {
     int frameGeneration = 1;
     bool framePacing = true;  // frames on even lines
     int sharpness = 0;        // 0-100 in 10s
+    // HDR10 output (r2vk only): acts only where the display offers HDR10 and r2vk has the output
+    // (r2vkHdrAvailable; the console's display driver offers sRGB only today): kept until then
+    bool hdr = false;
     // The DualSense light bar shows Snake's life in play: white when full, redder as it drops, pulsing when low
     // (ps5/game/ps5_lightbar.h); off: the system's colour
     bool lightBarLife = true;

@@ -1410,6 +1410,25 @@ void pageDisplay(settings::Settings& s) {
         }
     }
 #endif
+#if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
+    if (r2vkRunning()) {
+        // HDR10 (r2vk): kept, but acts only where the display offers HDR10 and r2vk has the output
+        const bool available = r2vkHdrAvailable();
+        const bool sel = rowBegin("HDR", available
+                                             ? "HDR10 picture: brighter highlights on an HDR TV (with HDR on in the "
+                                               "console's video output settings)."
+                                             : "HDR10 picture for HDR TVs. NOT AVAILABLE YET: the console's display "
+                                               "driver offers SDR only, so the picture stays SDR. The choice is kept "
+                                               "for when it does.");
+        const int cur = s.hdr ? 1 : 0;
+        const char* text = cur ? (available ? "ON" : "ON (NOT AVAILABLE)") : "OFF";
+        const int next = choiceStep(cur, 2, selector("hdr", text, cur > 0, cur < 1, sel), sel);
+        if (next != cur) {
+            s.hdr = next != 0;
+            s_changed = true;
+        }
+    }
+#endif
     {
         static const int kLevels[] = {1, 2, 4, 8, 16};
         static const char* const kNames[] = {"OFF", "2x", "4x", "8x", "16x"};
@@ -3772,7 +3791,7 @@ void hudFrameEnd(bool world) {
 #if defined(__PROSPERO__) && defined(R2_PS5_HAS_R2VK)
     {  // r2vk's display thread (frame generation): the Display rows and whether the menu is open, once per frame
         const settings::Settings& st = settings::get();
-        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open, st.fps};
+        const R2vkPresentOptions o{st.frameGeneration, st.framePacing, st.sharpness, s_open, st.fps, st.hdr};
         r2vkSetPresentOptions(&o);
     }
 #endif

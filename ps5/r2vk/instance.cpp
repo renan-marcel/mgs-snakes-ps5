@@ -129,6 +129,10 @@ WGPUInstance wgpuCreateInstance(const WGPUInstanceDescriptor* descriptor) {
         }
         enable.push_back(name);
     }
+    // HDR colour spaces (HDR10 ST 2084) are reported by a surface only with this one on (Display > HDR)
+    const bool colorspaces = hasExtension(extensions, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+    if (colorspaces) enable.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+    log("instance: %s %s", VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, colorspaces ? "on" : "not offered");
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "mgs_snakes";
     app.pEngineName = "r2vk";
