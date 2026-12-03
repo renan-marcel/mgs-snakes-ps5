@@ -270,6 +270,18 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   GET 0, POST 1, header overwrite 0); `sceNetInit` is not in the PS5 SDK at all, so its call is gone.
   Note: a change to link.sh alone does not relink (touch a source). Eboot uploaded; console test pending.
 
+## PS5 controller layout and DualSense prompts (2026-12-03)
+
+- Owner's picks: a "PS5 (MGS1)" preset in Controller layout, as Metal Gear Solid on the PlayStation: GameCube A
+  (action) circle, B (weapon) square, X (crouch) cross, Y (first person) triangle (ps5_controls: PresetPs5 after
+  Nintendo; presets are not saved, only pad_<button>, so the enum may move). Menus then confirm with circle and go
+  back with square (A's / B's buttons).
+- Prompt textures (gfx/button_icons.cpp, `__PROSPERO__` only): the PlayStation faces drawn as on the DualSense,
+  light grey symbols with no color on dark buttons (128x128, as before); automatic prompts are always PlayStation
+  on the console. Desktop unchanged.
+- Eboot uploaded; r2_env.txt also has `R2_BUTTON_PREVIEW=/data/homebrew/PPSA99203/buttons` (the drawn icons as
+  PNGs, to check the look): **remove it and R2_TROPHY_TEST after the test**. Console test pending.
+
 ## Next
 
 - **M2 Task 6**: Review Focus on the console, `docs/ps5/port-notes.md` "Frame generation"; owner picks the default.

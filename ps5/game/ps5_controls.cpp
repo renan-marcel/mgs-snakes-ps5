@@ -73,6 +73,9 @@ std::vector<Binding> analog(int pos, ControlId target) {
 const int kFaces[PresetSwapFace + 1][4] = {
     // A, B, X, Y
     {PosEast, PosSouth, PosNorth, PosWest},   // Nintendo: the GameCube's A on the right (circle), B below (cross)
+    // PS5: as Metal Gear Solid on the PlayStation: A (action, punch) circle, B (weapon) square, X (crouch, crawl)
+    // cross, Y (first person) triangle
+    {PosEast, PosWest, PosSouth, PosNorth},
     {PosSouth, PosEast, PosWest, PosNorth},   // Xbox / PC: by label (A cross, B circle, X square, Y triangle)
     {PosSouth, PosEast, PosNorth, PosWest},   // Swap face: A / B as Xbox, X / Y as Nintendo
 };
@@ -121,7 +124,7 @@ int presetOf(const int binds[GcCount]) {
 }
 
 const char* presetName(int preset) {
-    static const char* const k[PresetCount] = {"NINTENDO", "XBOX / PC", "SWAP FACE", "CUSTOM"};
+    static const char* const k[PresetCount] = {"NINTENDO", "PS5 (MGS1)", "XBOX / PC", "SWAP FACE", "CUSTOM"};
     return preset >= 0 && preset < PresetCount ? k[preset] : "?";
 }
 

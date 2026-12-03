@@ -57,11 +57,19 @@ constexpr Face kFaces[2][4] = {
         {SDL_GAMEPAD_BUTTON_NORTH, 'Y', "Y", 0.96f, 0.76f, 0.10f},
     },
     {
+#ifdef __PROSPERO__
+        // PS5: the symbols as the DualSense has them, light grey with no color, on dark buttons
+        {SDL_GAMEPAD_BUTTON_SOUTH, 'x', "cross", 0.80f, 0.81f, 0.84f},
+        {SDL_GAMEPAD_BUTTON_EAST, 'o', "circle", 0.80f, 0.81f, 0.84f},
+        {SDL_GAMEPAD_BUTTON_WEST, 's', "square", 0.80f, 0.81f, 0.84f},
+        {SDL_GAMEPAD_BUTTON_NORTH, 't', "triangle", 0.80f, 0.81f, 0.84f},
+#else
         // PlayStation: the symbols in their classic colors, on dark buttons
         {SDL_GAMEPAD_BUTTON_SOUTH, 'x', "cross", 0.49f, 0.71f, 0.93f},
         {SDL_GAMEPAD_BUTTON_EAST, 'o', "circle", 0.95f, 0.38f, 0.40f},
         {SDL_GAMEPAD_BUTTON_WEST, 's', "square", 0.87f, 0.55f, 0.84f},
         {SDL_GAMEPAD_BUTTON_NORTH, 't', "triangle", 0.26f, 0.82f, 0.70f},
+#endif
     },
 };
 
@@ -213,7 +221,11 @@ Style currentStyle() {
     using settings::ButtonPrompts;
     switch (settings::get().buttonPrompts) {
     case ButtonPrompts::PlayStation: return Style::PlayStation;
+#ifdef __PROSPERO__
+    case ButtonPrompts::Auto: return Style::PlayStation;  // (the PS5: a DualSense)
+#else
     case ButtonPrompts::Auto: return input::port1PlayStation() ? Style::PlayStation : Style::Xbox;
+#endif
     default: return Style::Xbox;
     }
 }

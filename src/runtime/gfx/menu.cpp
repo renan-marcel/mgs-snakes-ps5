@@ -2861,7 +2861,8 @@ void ps5LayoutRow() {
     settings::Settings& st = settings::get();
     const bool sel = rowBegin("Controller layout",
                               "The face buttons. Nintendo: the GameCube's A on circle, B on cross, X on triangle, Y on square. "
-                              "Xbox / PC: A cross, B circle, X square, Y triangle. Swap face: A cross, B circle, X triangle, "
+                              "PS5 (MGS1): as Metal Gear Solid on the PlayStation, A (action) circle, B (weapon) square, "
+                              "X (crouch) cross, Y (first person) triangle. Xbox / PC: A cross, B circle, X square, Y triangle. Swap face: A cross, B circle, X triangle, "
                               "Y square. Custom: set button by button below. This menu confirms with A's button and goes back "
                               "with B's.");
     const int cur = pc::presetOf(st.padBind);
