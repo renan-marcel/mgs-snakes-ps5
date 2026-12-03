@@ -12,7 +12,6 @@
 
 extern "C" {
 int sceSystemServiceLaunchWebBrowser(const char* uri, void* param);
-int sceNetInit();
 int sceNetPoolCreate(const char* name, int size, int flags);
 int sceSslInit(size_t pool);
 int sceHttpInit(int netPool, int ssl, size_t pool);
@@ -41,7 +40,7 @@ constexpr uint32_t kHeaderOverwrite = 0;
 // The library's context, made when first needed (below 0: none, no internet requests)
 int httpContext() {
     static const int http = [] {
-        sceNetInit();  // (already done by the system for the title's sockets: an error then is fine)
+        // (no sceNetInit: the PS5 SDK has none, the system starts the network for a title)
         const int pool = sceNetPoolCreate("r2http", 64 * 1024, 0);
         const int ssl = sceSslInit(256 * 1024);
         const int h = pool < 0 || ssl < 0 ? -1 : sceHttpInit(pool, ssl, 256 * 1024);

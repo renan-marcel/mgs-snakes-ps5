@@ -50,8 +50,8 @@ if [[ $(basename -- "$(dirname -- "$sce_sys")") == game && -d $local_stub_dir ]]
     for source in "$local_stub_dir"/*.c; do
         [[ -f $source ]] || continue
         library=$(basename -- "$source" .c)
-        cc -std=c11 -O2 -fPIC -c "$source" -o "$work/link/obj/${library}_stub.o"
-        "$sdk/bin/prospero-lld" --shared -soname "${library}.prx" -o "$work/link/stubs/${library}.so" \
+        cc -std=c11 -O2 -fPIC -c "$source" -o "$work/link/obj/${library}_stub.o"  # (.sprx: the system library's file name, as the payload SDK's stubs name theirs)
+        "$sdk/bin/prospero-lld" --shared -soname "${library}.sprx" -o "$work/link/stubs/${library}.so" \
             "$work/link/obj/${library}_stub.o"
         local_stubs+=("$work/link/stubs/${library}.so")
         local_stub_args+=(--stub "$work/link/stubs/${library}.so")
@@ -82,9 +82,9 @@ link() {
         --exclude-libs=ALL --gc-sections --error-limit=0 --undefined-version \
         -e _start -Map="$work/link/title.map" -o "$work/link/llvm-pie.elf" \
         "$work/link/obj/app_crt.o" "${inputs[@]}" \
-        "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" "${local_stubs[@]}" \
+        "$work/link/stubs/libSceAgc.so" "$work/link/stubs/libSceAgcDriver.so" \
         "${radv_link_inputs[@]}" \
-        --as-needed "$sdk"/target/lib/*.so
+        --as-needed "$sdk"/target/lib/*.so "${local_stubs[@]}"
 }
 link
 # What the modules a title loads export: the SDK's stubs but libkernel_sys's and libScePosixForWebKit's, and AGC's.

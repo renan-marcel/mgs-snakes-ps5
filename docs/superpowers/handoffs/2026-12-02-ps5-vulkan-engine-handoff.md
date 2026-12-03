@@ -260,6 +260,15 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
   (`ps5/local/stubs/libSceNpUniversalDataSystem.c`, names only; link.sh builds every `ps5/local/stubs/*.c` like the AGC
   stubs, adds them to the link, the export list and the native tool's --stub). ps5_modules.* removed (unused).
   Eboot uploaded; **console test pending** (risk: the game does not start if a library is not loaded at start).
+- Official SDK stubs imported (owner, 2026-12-03): its `target/lib/<lib>_stub_weak.a` are ELF files naming the
+  library's functions (not the payload SDK's .so format). `ps5/tools/sdk-stubs.sh` (public, no SDK content) writes
+  git-ignored `ps5/local/stubs/<lib>.c` from those names, only for the libraries the payload SDK lacks:
+  libSceNpUniversalDataSystem (41), libSceNpTrophy2 (18), libSceNpManager (28). The payload SDK covers more of
+  Net/Ssl/Http/SystemService/UserService/Sysmodule than the official stubs. link.sh: local stubs now under
+  --as-needed (only a used library becomes NEEDED: UDS today) and named `<lib>.sprx` (was .prx: the console's file
+  is .sprx). Declarations checked locally against the official headers: the HTTP/SSL ones match (HTTP/1.1 = 2,
+  GET 0, POST 1, header overwrite 0); `sceNetInit` is not in the PS5 SDK at all, so its call is gone.
+  Note: a change to link.sh alone does not relink (touch a source). Eboot uploaded; console test pending.
 
 ## Next
 
