@@ -379,7 +379,12 @@ implementações"). Ledger: `.superpowers/sdd/2026-12-02-ps5-frame-generation-m2
     generation x2/x4, 0 late, 0 dropped; ON/OFF switched ~10 times, fine both ways. Host tests after it: 42/42
     (present_options_hdr_kept_but_unavailable replaced: no longer true; + hdr_available_where_offered, hdr_state,
     hdr_nits).
-  - Next: the owner's view of the picture (the brightness defaults may move); then SSAO as the "dynamic shadows".
+  - Owner: "Deu uma melhorada, porem ... no menu de configuration ... ficou um pouco mais verde". Cause: the pass
+    decoded the SDR picture with the piecewise sRGB curve, whose linear toe lifts the darkest tones (~1.65x for the
+    menu's dark green panels, RGB 10,26,17) above how an SDR TV shows them (~gamma 2.2-2.4): the near-black green
+    panels became visible green and shadows lighter. Fix: fg_hdr.comp decodes with a 2.2 power (`sdrToLinear`).
+    Console: owner "Feito ficou bom". Host tests after it: 42/42.
+  - Next: SSAO as the "dynamic shadows" (when the owner asks); possible later: an HDR gamma row (2.2 / 2.4 / sRGB).
 
 ## Next
 

@@ -1,5 +1,5 @@
 #version 450
-// r2vk HDR10 output (framegen.cpp FrameGen::hdr): the game's picture, made for SDR (sRGB, BT.709), turned into
+// r2vk HDR10 output (framegen.cpp FrameGen::hdr): the game's picture, made for SDR (gamma 2.2, BT.709), turned into
 // BT.2100 PQ for an HDR10 swapchain. Its white is shown at `paper` nits; the brightest parts of the picture (lights,
 // sparks, sky, specular glints) are lifted towards `peak` nits, by a smooth curve that leaves everything below about
 // 60 % of white as it was, so the game's look stays and only its highlights gain range. peak = paper: no lift (the
@@ -12,8 +12,11 @@ layout(push_constant) uniform Push {
     float peak;   // nits of its brightest highlights (Display > HDR highlights; = paper: none)
 } pc;
 
-vec3 srgbToLinear(vec3 c) {
-    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
+// The SDR picture as an SDR TV shows it: a 2.2 power, not the piecewise sRGB curve, whose linear toe lifts the darkest
+// tones (about 1.6x at 10% grey and more below): dark panels would turn from near black into visible colour (the
+// port's green menu turned greenish) and shadows would lose depth
+vec3 sdrToLinear(vec3 c) {
+    return pow(c, vec3(2.2));
 }
 
 // BT.709 primaries to BT.2020 (ITU-R BT.2087), columns
@@ -32,7 +35,7 @@ vec3 pq(vec3 nits) {
 void main() {
     const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(p, imageSize(dst)))) return;
-    vec3 lin = srgbToLinear(clamp(texelFetch(src, p, 0).rgb, 0.0, 1.0));
+    vec3 lin = sdrToLinear(clamp(texelFetch(src, p, 0).rgb, 0.0, 1.0));
     // highlights: a lift by up to peak / paper, growing as the square of how far the brightness is past 0.6
     const float paper = max(pc.paper, 1.0);
     const float range = max(pc.peak / paper, 1.0);
